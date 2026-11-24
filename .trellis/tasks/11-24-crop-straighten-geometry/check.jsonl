@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/11-24-crop-straighten/prd.md", "reason": "核对跨子任务验收 CA1-CA8 是否逐条有证据，以及回滚与文档清单是否完成。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/design.md", "reason": "核对实现是否遵守共享契约：命名、归一化、key、几何公式、绘制枢轴、交互换算。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "核对像素一致性用块对比口径、既有 E2E 契约未破、禁止项未被违反。"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "核对新字段的校验与钳制，以及未引入 any 或宽泛断言。"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "核对角度控件的可访问名、键盘操作与触控目标。"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "核对 transform 未被持久化、成片过期与长条逐帧各自 transform。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/evidence/exif-direction-engines.md", "reason": "核对未在无证据的情况下声称支持带方向标记的照片。"}

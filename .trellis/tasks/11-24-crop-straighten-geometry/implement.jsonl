@@ -1,0 +1,9 @@
+{"file": ".trellis/tasks/11-24-crop-straighten/design.md", "reason": "共享契约：angleDeg 的语义与取值域、归一化与钳制、render key 与过期耦合、几何公式（含 bias、守卫删除、-0 归一化）、绘制插入点与枢轴、交互的 -θ 换算、回滚整体进退。本子任务的所有实现都以此为准。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/prd.md", "reason": "跨子任务验收 CA1-CA8：CA1 placement 层逐位相等是硬门，CA2/CA3 的 8×8 块对比口径取代逐像素一致。"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "transform 属会话内逐图状态、永不持久化；成片与长条的过期判定必须跟随 render key。"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "RenderTransform 是共享域类型：新字段走 normalize 的有限数与钳制校验，不得信任浏览器或存储输入。"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "控制项约定：44px 触控目标、可见焦点、不新增解释性文案、不重复实现能力检查。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "必需检查命令、像素比对必须用块对比而非逐像素快照（随机颗粒不可复现）、以及既有的 E2E 契约与禁止项。"}
+{"file": ".trellis/spec/frontend/directory-structure.md", "reason": "服务与组件落点约定：纯计算放 services/*.ts，特性界面放 components/<feature>/。"}
+{"file": ".trellis/spec/frontend/spectral-rendering.md", "reason": "光谱后端只接收已定好的片窗矩形，旋转必须发生在像素读取之前。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/evidence/exif-direction-engines.md", "reason": "EXIF 方向的实测结论（三引擎三路径一致），说明本子任务不需要为方向做任何解码改动。"}

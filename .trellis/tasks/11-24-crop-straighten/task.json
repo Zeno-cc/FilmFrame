@@ -1,0 +1,29 @@
+{
+  "id": "crop-straighten",
+  "name": "crop-straighten",
+  "title": "构图：裁切与旋正工具",
+  "description": "在现有选片→调整→出片路径中新增完整的裁切与旋正工具：可拖拽裁切框、外观比例（含锁定/翻转）、自由角度旋正、一键自动检测水平线、影像限制约束。135 画幅与片边几何保持不变，裁切只作用于画面内构图与最终成片。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "xuzicheng",
+  "assignee": "xuzicheng",
+  "createdAt": "2026-11-24",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-24-crop-straighten-geometry",
+    "11-24-crop-straighten-auto-level"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

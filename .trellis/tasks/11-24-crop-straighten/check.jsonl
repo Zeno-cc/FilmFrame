@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/11-24-crop-straighten/prd.md", "reason": "对照 CA1-CA8 逐条核对集成结果。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/design.md", "reason": "核对两个子任务的实现是否都遵守共享契约。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "核对全量检查与像素口径，以及未验证项被如实标注。"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "核对界面契约：可访问名、键盘、390px、data-crop-*。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/evidence/exif-direction-engines.md", "reason": "核对未声称已验证旧 Safari 或真机。"}

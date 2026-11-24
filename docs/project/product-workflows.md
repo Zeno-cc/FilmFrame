@@ -123,7 +123,7 @@ Header 的“更多操作”内“恢复默认设置”会恢复默认 FilmSetti
 
 ### 6. 预览
 
-单张卡片打开编辑预览，提供原图/成片切换、`调整构图`、顺时针 90 度旋转和“应用并冲洗此张”。裁切器使用固定片窗与本地草稿：拖动照片调整连续位置，滑杆或鼠标滚轮在 100%-300% 缩放；滚轮缩放保持指针下的画面位置。支持旋转、重置、取消和完成，只有完成才提交 transform。设置或 transform 变化后，300ms debounce 生成临时 preview 成片；临时 URL 与正式结果分离。只有 current 正式成片提供下载或系统分享。
+单张卡片打开编辑预览，提供原图/成片切换、`调整构图`、顺时针 90 度旋转和“应用并冲洗此张”。裁切器使用固定片窗与本地草稿：拖动照片调整连续位置，滑杆或鼠标滚轮在 100%-300% 缩放；支持 ±45° 角度旋正（滑杆与数值定宽输入同步）、有效缩放实时读出、旋转感知跟手平移与滚轮锚点映射；支持 90° 旋转、重置位置与角度、取消和完成，只有完成才提交 transform。设置或 transform 变化后，300ms debounce 生成临时 preview 成片；临时 URL 与正式结果分离。只有 current 正式成片提供下载或系统分享。
 
 ### 7. 配方与分享
 
@@ -158,7 +158,7 @@ ZIP 文件项：`01_清洗后的原名.jpg`。ZIP 本身：`filmframe_YYYYMMDD_H
 
 ## 快捷键与可访问性
 
-预览支持 `Escape`、`ArrowLeft`、`ArrowRight`；裁切打开时 Escape 先取消裁切，裁切片窗支持方向键微调与 Shift 大步微调，缩放使用原生 range。上传是 button；排序有键盘/触屏按钮；icon-only 控件有名称；dialog 支持初始焦点、Tab 闭环、Escape 和焦点恢复；状态 notice 使用 `aria-live=polite`。样式尊重 `prefers-reduced-motion`。
+预览支持 `Escape`、`ArrowLeft`、`ArrowRight`；裁切打开时 Escape 先取消裁切，裁切片窗支持方向键微调与 Shift 大步微调，角度滑杆支持 PageUp/PageDown 粗调（步进 5°）与 Shift+方向键（步进 1°），角度数值输入支持定宽键盘输入，缩放使用原生 range。上传是 button；排序有键盘/触屏按钮；icon-only 控件有名称；dialog 支持初始焦点、Tab 闭环、Escape 和焦点恢复；状态 notice 使用 `aria-live=polite`。样式尊重 `prefers-reduced-motion`。
 
 ## 本地化与视觉资源
 

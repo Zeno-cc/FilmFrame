@@ -56,6 +56,8 @@ export interface RenderTransform {
   focusY: FocusAnchor;
   zoom?: number;
   quarterTurns: QuarterTurn;
+  /** 用户级水平线校正角度，度，顺时针为正，范围 ±45。 */
+  angleDeg?: number;
 }
 
 export interface FilmSettings {

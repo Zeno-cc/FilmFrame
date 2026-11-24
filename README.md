@@ -201,8 +201,8 @@ npm run verify:deployment -- --live
 | --- | --- | --- |
 | Chromium / Desktop Chrome | 完整 Playwright 回归 | CI 必须通过 |
 | Firefox | 聚焦兼容流程 | CI 必须通过 |
-| WebKit / Desktop Safari | 聚焦兼容流程 | CI 必须通过；不能替代真机 iPhone |
-| iPhone Safari | 不以桌面模拟替代 | `v1.3.0` 标签前必须完成脱敏真机烟测 |
+| WebKit / Desktop Safari | 聚焦兼容流程（建议 Safari ≥16.4 以确保 EXIF Blob 方向一致） | CI 必须通过；不能替代真机 iPhone |
+| iPhone Safari | 不以桌面模拟替代（建议 iOS ≥16.4） | `v1.3.0` 标签前必须完成脱敏真机烟测 |
 | Android Chrome | 不以桌面模拟替代 | `v1.3.0` 标签前必须完成脱敏真机烟测 |
 
 Worker 或 OffscreenCanvas 不可用时，应用会回退到主线程 Canvas。光谱后端 `auto` 可在不适用的 GPU 上使用 CPU；显式选择 WebGL2 时，失败会显示错误。真机流程和内存压力记录方法见 [浏览器与移动端烟测](docs/project/browser-mobile-smoke.md)。

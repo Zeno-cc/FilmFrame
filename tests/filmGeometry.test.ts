@@ -3,6 +3,7 @@ import {
   PHYS_135,
   create135LandscapeLayout,
   create135SidePerforationLayout,
+  drawImageCoverWithTransform,
   getAutoRotateRadiansForFilmFrame,
   getOutputRestoreRotationRadiansForFilmFrame,
   shouldAutoRotateForFilmFrame,
@@ -134,5 +135,74 @@ describe('render resolution', () => {
     expect(getReal135TargetImageWidth(900, 'high')).toBe(1800);
     expect(getReal135StripTargetImageWidth('preview')).toBe(900);
     expect(getReal135StripTargetImageWidth('high')).toBe(1400);
+  });
+});
+
+describe('CA2: drawImageCoverWithTransform θ=0 identity', () => {
+  it('produces identical canvas context draw calls when angleDeg=0 compared to undefined', () => {
+    const callsWithoutAngle: Array<{ method: string; args: unknown[] }> = [];
+    const callsWithAngle0: Array<{ method: string; args: unknown[] }> = [];
+
+    const createMockContext = (log: Array<{ method: string; args: unknown[] }>) => ({
+      save: () => log.push({ method: 'save', args: [] }),
+      restore: () => log.push({ method: 'restore', args: [] }),
+      beginPath: () => log.push({ method: 'beginPath', args: [] }),
+      rect: (...args: unknown[]) => log.push({ method: 'rect', args }),
+      clip: () => log.push({ method: 'clip', args: [] }),
+      translate: (...args: unknown[]) => log.push({ method: 'translate', args }),
+      rotate: (...args: unknown[]) => log.push({ method: 'rotate', args }),
+      drawImage: (...args: unknown[]) => log.push({ method: 'drawImage', args }),
+    }) as unknown as CanvasRenderingContext2D;
+
+    const mockImage = { width: 400, height: 300 } as unknown as HTMLImageElement;
+
+    const ctx1 = createMockContext(callsWithoutAngle);
+    drawImageCoverWithTransform(ctx1, mockImage, 10, 20, 300, 200, {
+      focusX: 0.3,
+      focusY: 0.7,
+      zoom: 1.5,
+      quarterTurns: 1,
+    });
+
+    const ctx2 = createMockContext(callsWithAngle0);
+    drawImageCoverWithTransform(ctx2, mockImage, 10, 20, 300, 200, {
+      focusX: 0.3,
+      focusY: 0.7,
+      zoom: 1.5,
+      quarterTurns: 1,
+      angleDeg: 0,
+    });
+
+    expect(callsWithAngle0).toEqual(callsWithoutAngle);
+    expect(callsWithAngle0.filter(c => c.method === 'rotate')).toHaveLength(1); // Only the quarter-turn rotate
+  });
+
+  it('inserts center rotation when angleDeg is non-zero', () => {
+    const calls: Array<{ method: string; args: unknown[] }> = [];
+    const createMockContext = (log: Array<{ method: string; args: unknown[] }>) => ({
+      save: () => log.push({ method: 'save', args: [] }),
+      restore: () => log.push({ method: 'restore', args: [] }),
+      beginPath: () => log.push({ method: 'beginPath', args: [] }),
+      rect: (...args: unknown[]) => log.push({ method: 'rect', args }),
+      clip: () => log.push({ method: 'clip', args: [] }),
+      translate: (...args: unknown[]) => log.push({ method: 'translate', args }),
+      rotate: (...args: unknown[]) => log.push({ method: 'rotate', args }),
+      drawImage: (...args: unknown[]) => log.push({ method: 'drawImage', args }),
+    }) as unknown as CanvasRenderingContext2D;
+
+    const mockImage = { width: 400, height: 300 } as unknown as HTMLImageElement;
+    const ctx = createMockContext(calls);
+    drawImageCoverWithTransform(ctx, mockImage, 10, 20, 300, 200, {
+      focusX: 0.5,
+      focusY: 0.5,
+      zoom: 1,
+      quarterTurns: 0,
+      angleDeg: 15,
+    });
+
+    // Centers of rotation: dx + dw/2 = 10 + 150 = 160, dy + dh/2 = 20 + 100 = 120
+    expect(calls).toContainEqual({ method: 'translate', args: [160, 120] });
+    expect(calls).toContainEqual({ method: 'rotate', args: [(15 * Math.PI) / 180] });
+    expect(calls).toContainEqual({ method: 'translate', args: [-160, -120] });
   });
 });

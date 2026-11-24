@@ -146,4 +146,21 @@ describe('render result identity', () => {
       { id: 'c', rollIndex: 1 },
     ]));
   });
+
+  it('changes image and strip keys when angleDeg changes (CA5)', () => {
+    const unrotated = { focusX: 0.5, focusY: 0.5, zoom: 1, quarterTurns: 0, angleDeg: 0 } as const;
+    const tilted = { ...unrotated, angleDeg: 2.5 } as const;
+    const moreTilted = { ...unrotated, angleDeg: 5 } as const;
+
+    expect(createImageRenderKey(settings, undefined, unrotated))
+      .not.toBe(createImageRenderKey(settings, undefined, tilted));
+    expect(createImageRenderKey(settings, undefined, tilted))
+      .not.toBe(createImageRenderKey(settings, undefined, moreTilted));
+
+    expect(createOrderedStripKey(settings, [
+      { id: 'a', transform: unrotated },
+    ])).not.toBe(createOrderedStripKey(settings, [
+      { id: 'a', transform: tilted },
+    ]));
+  });
 });
