@@ -1,0 +1,8 @@
+{"file": ".trellis/tasks/11-24-crop-straighten/research/exif-and-skew-detection.md", "reason": "检测算法的研究结论：单级两头不讨好的原因、两级方案、置信度构成、五类无建议判据、以及自然图像上的失败模式。阈值的起点依据。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/design.md", "reason": "共享契约：angleDeg 定义在显示坐标系（先 quarterTurns 再角度），因此检测输入必须对齐到显示方向；以及 physicalStraighten 不代为补偿的语义。"}
+{"file": ".trellis/tasks/11-24-crop-straighten-geometry/design.md", "reason": "「自动」按钮挂在子 A 交付的编辑器上：状态机、live 播报位置与 390px 布局都由子 A 定义，接入时必须遵守。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "必需检查命令、禁止项（不得在每次指针移动调用昂贵渲染）、以及加载期阻塞昂贵渲染的要求。"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "控制项与可访问性约定：可访问名、键盘操作、44px 触控目标、不为控件添加解释性文案段落。"}
+{"file": ".trellis/spec/frontend/directory-structure.md", "reason": "纯计算服务的落点约定（services/*.ts）与测试放置（tests/<service>.test.ts）。"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "结果类型用判别联合表达四类状态；不得用宽泛断言或 any。"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "检测结果属瞬态 UI 状态，不得写入 FilmSettings 或持久化。"}

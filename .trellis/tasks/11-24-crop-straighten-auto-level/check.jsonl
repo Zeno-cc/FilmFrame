@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/11-24-crop-straighten/research/exif-and-skew-detection.md", "reason": "核对无建议判据与失败模式是否被夹具覆盖，尤其水平/竖直歧义区间的位置是否落在接近 45° 而非 10–15°。"}
+{"file": ".trellis/tasks/11-24-crop-straighten/design.md", "reason": "核对检测坐标系与显示方向一致（quarterTurns 对齐），以及未在检测里补偿 physicalStraighten。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "核对验收是否用真实照片分布而非仅合成夹具，以及是否如实记录未验证项。"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "核对「自动」按钮的可访问名、状态播报、禁用与 aria-busy。"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "核对检测结果未进入持久化，且迟到结果不会写回状态。"}

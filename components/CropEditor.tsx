@@ -8,6 +8,7 @@ import {
   normalizeRenderTransform,
   type NormalizedRenderTransform,
 } from '../services/renderTransform';
+import { detectHorizon, type StraightenSource } from '../services/autoStraighten';
 import { ResetIcon, RotateCwIcon } from './icons/FilmFrameIcons';
 import { Button, IconButton } from './ui';
 
@@ -100,6 +101,11 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 });
   const [announcement, setAnnouncement] = useState('');
   const [angleText, setAngleText] = useState(() => draft.angleDeg.toFixed(2));
+  const [isDetecting, setIsDetecting] = useState(false);
+  const isAngleEditingRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const imageElementRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef(draft);
@@ -117,8 +123,28 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
   } | null>(null);
 
   useEffect(() => {
-    setAngleText(draft.angleDeg.toFixed(2));
+    if (!isAngleEditingRef.current) {
+      setAngleText(draft.angleDeg.toFixed(2));
+    }
   }, [draft.angleDeg]);
+
+  useEffect(() => {
+    // 切换照片或卸载时取消在途请求并丢弃结果
+    requestIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    setIsDetecting(false);
+    return () => {
+      requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
+    };
+  }, [sourceUrl]);
+
+  useEffect(() => {
+    // quarterTurns 变化时坐标系改变，取消在途请求并丢弃结果
+    requestIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    setIsDetecting(false);
+  }, [draft.quarterTurns]);
 
   useEffect(() => {
     const element = stageRef.current;
@@ -217,7 +243,85 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
   const clampAngle = (val: number): number => Math.min(45, Math.max(-45, quantizeAngle(val)));
 
   const updateAngle = (angle: number) => {
+    // 用户手动调整角度时取消在途检测并丢弃结果
+    requestIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    setIsDetecting(false);
     setDraft(current => normalizeRenderTransform({ ...current, angleDeg: clampAngle(angle) }));
+  };
+
+  const commitAngleInput = () => {
+    isAngleEditingRef.current = false;
+    const num = Number.parseFloat(angleText);
+    if (!Number.isFinite(num) || num < -45 || num > 45) {
+      setAngleText(draft.angleDeg.toFixed(2));
+    } else {
+      const clamped = clampAngle(num);
+      updateAngle(clamped);
+      setAngleText(clamped.toFixed(2));
+    }
+  };
+
+  const handleAutoStraighten = async () => {
+    const img = imageElementRef.current;
+    if (!img || !imageSize || isDetecting) return;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++requestIdRef.current;
+    const turns = draft.quarterTurns;
+
+    setIsDetecting(true);
+    setAnnouncement('检测中');
+
+    try {
+      let source: StraightenSource;
+      try {
+        const bitmap = await createImageBitmap(img);
+        source = { bitmap };
+      } catch {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('canvas-context-unavailable');
+        ctx.drawImage(img, 0, 0);
+        source = { data: ctx.getImageData(0, 0, canvas.width, canvas.height) };
+      }
+
+      const result = await detectHorizon(source, {
+        quarterTurns: turns,
+        signal: controller.signal,
+      });
+
+      if ('bitmap' in source) {
+        source.bitmap.close?.();
+      }
+
+      if (reqId !== requestIdRef.current) return;
+
+      setIsDetecting(false);
+
+      if (result.status === 'suggested') {
+        const quant = quantizeAngle(result.angleDeg);
+        setDraft(current => normalizeRenderTransform({ ...current, angleDeg: quant }));
+        setAngleText(quant.toFixed(2));
+        setAnnouncement(`已校正 ${Math.abs(quant).toFixed(2)}°`);
+      } else if (result.status === 'level') {
+        setAnnouncement('已经是水平的');
+      } else if (result.status === 'none') {
+        setAnnouncement('没找到明确的水平线');
+      } else {
+        setAnnouncement('检测失败，可手动调整');
+      }
+    } catch (err: unknown) {
+      if ((err as Error)?.name === 'AbortError' || reqId !== requestIdRef.current) {
+        return;
+      }
+      setIsDetecting(false);
+      setAnnouncement('检测失败，可手动调整');
+    }
   };
 
   const nudge = (deltaX: number, deltaY: number) => {
@@ -335,6 +439,7 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
           style={{ aspectRatio, width: viewportSize.width, height: viewportSize.height }}
         >
           <img
+            ref={imageElementRef}
             src={sourceUrl}
             alt=""
             draggable={false}
@@ -423,6 +528,9 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
             step="0.01"
             aria-label="角度数值"
             value={angleText}
+            onFocus={() => {
+              isAngleEditingRef.current = true;
+            }}
             onChange={e => {
               const text = e.target.value;
               setAngleText(text);
@@ -431,19 +539,29 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
                 updateAngle(num);
               }
             }}
-            onBlur={() => {
-              const num = Number.parseFloat(angleText);
-              if (!Number.isFinite(num) || num < -45 || num > 45) {
-                setAngleText(draft.angleDeg.toFixed(2));
-              } else {
-                updateAngle(num);
-                setAngleText(clampAngle(num).toFixed(2));
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitAngleInput();
+                e.currentTarget.blur();
               }
             }}
+            onBlur={commitAngleInput}
             className="h-8 w-16 shrink-0 rounded border border-[var(--ff-line)] bg-[var(--ff-bg-deep)] px-1 text-center font-mono text-xs text-[var(--ff-paper)] focus:border-[var(--ff-amber)] focus:outline-none"
           />
-          {/* 预留子任务 B 自动水平线检测按钮位置 */}
-          <div data-crop-auto-level-slot className="shrink-0" />
+          <div data-crop-auto-level-slot className="shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isDetecting || !imageSize}
+              loading={isDetecting}
+              aria-label="自动"
+              onClick={handleAutoStraighten}
+              className="h-8 px-2 text-xs"
+            >
+              自动
+            </Button>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <IconButton

@@ -48,6 +48,7 @@
 | `filmOverlay.ts` / `filmSprocket.ts` | 真实 135 模板、片窗和齿孔合成 |
 | `filmTexture.ts` / `filmMarkings.ts` / `filmFrameNumber.ts` | 片基纹理、标记与帧号 |
 | `renderTransform.ts` / `previewRenderController.ts` | 构图归一化、角度几何解算（CoverPlacement）与 render key 过期推导，即时预览生命周期 |
+| `autoStraighten.ts` | 纯本地、纯计算两级水平线检测（Sobel 梯度粗筛 + 投影方差细化与二次插值）与五类无建议判据 |
 | `renderResult.ts` / `imageBatch.ts` / `workflowState.ts` | 结果签名、generation gate、批次和 UI 状态推导 |
 | `heicConversion.ts` / `uploadFiles.ts` | CSP-compatible 本地 HEIC/HEIF→JPEG、输入/render File 分工、尺寸解码、大图提示和 EXIF 编排 |
 | `settingsStorage.ts` / `recipeStorage.ts` | 白名单本地偏好和配方 |

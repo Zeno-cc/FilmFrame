@@ -61,8 +61,10 @@ test('crop editor angle adjustment, keyboard navigation, number input, and reset
   await expect(angleSlider).toHaveAttribute('aria-valuetext', '0.00 度');
   await expect(angleInput).toHaveValue('0.00');
 
-  // 5. Test number input direct typing
-  await angleInput.fill('15');
+  // 5. Test number input sequential typing (pressSequentially '15' without truncation)
+  await angleInput.focus();
+  await angleInput.fill('');
+  await angleInput.pressSequentially('15');
   await angleInput.blur();
   await expect(angleSlider).toHaveAttribute('aria-valuetext', '15.00 度');
   await expect(angleInput).toHaveValue('15.00');
@@ -79,6 +81,13 @@ test('crop editor angle adjustment, keyboard navigation, number input, and reset
   // Confirm only ONE percentage readout exists inside CropEditor
   const cropEditor = page.locator('[data-crop-editor]');
   await expect(cropEditor.getByText(/^[0-9]+%$/)).toHaveCount(1);
+
+  // Test auto straighten button
+  const autoButton = cropEditor.getByRole('button', { name: '自动' });
+  await expect(autoButton).toBeVisible();
+  await autoButton.click();
+  const cropStatus = cropEditor.locator('[role="status"]');
+  await expect(cropStatus).not.toHaveText('');
 
   // 6. Test quarter-turn preservation on reset
   const rotateButton = page.getByRole('button', { name: '顺时针旋转 90 度' });
