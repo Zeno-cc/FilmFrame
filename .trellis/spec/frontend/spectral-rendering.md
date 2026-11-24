@@ -36,6 +36,9 @@ interface PhysicalRaster {
 - Portrait planning already transposes film/gate/perforations once. Do not infer
   another automatic output rotation from that portrait plan: only originally
   portrait sources preserve the established output-orientation restoration.
+- Rotation (both quarterTurns and arbitrary `angleDeg` straightening) occurs
+  strictly before gate sampling and spectral color processing. The spectral backend
+  receives pre-oriented and cropped gate pixels.
 - Each strip frame develops independently. Its global advance offset belongs in
   scan/material coordinates, while gate/perforation drawing and per-frame seed
   indices remain local to the frame. A perforation crossing an advance boundary

@@ -215,6 +215,14 @@ export function drawImageCoverWithTransform(
   ctx.rect(dx, dy, dw, dh);
   ctx.clip();
 
+  if (placement.angleDeg !== 0) {
+    const cx = dx + dw / 2;
+    const cy = dy + dh / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((placement.angleDeg * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
+
   ctx.translate(dx + placement.offsetX, dy + placement.offsetY);
 
   switch (placement.totalQuarterTurns) {

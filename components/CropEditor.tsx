@@ -38,19 +38,68 @@ function formatAspect(aspect: number): string {
   return aspect >= 1 ? `${aspect.toFixed(2)}:1` : `1:${(1 / aspect).toFixed(2)}`;
 }
 
-function imageTransform(placement: ReturnType<typeof createCoverPlacement>): string | undefined {
+function computePlacementMatrix(
+  placement: ReturnType<typeof createCoverPlacement>,
+  viewportWidth: number,
+  viewportHeight: number,
+): string {
+  const ox = placement.offsetX;
+  const oy = placement.offsetY;
+  const cx = viewportWidth / 2;
+  const cy = viewportHeight / 2;
+  const pivotX = cx - ox;
+  const pivotY = cy - oy;
+
+  const thetaRad = (placement.angleDeg * Math.PI) / 180;
+  const cosT = Math.cos(thetaRad);
+  const sinT = Math.sin(thetaRad);
+
+  const r00 = cosT;
+  const r01 = -sinT;
+  const r02 = pivotX * (1 - cosT) + pivotY * sinT;
+  const r10 = sinT;
+  const r11 = cosT;
+  const r12 = pivotY * (1 - cosT) - pivotX * sinT;
+
+  let q00 = 1, q01 = 0, q02 = 0;
+  let q10 = 0, q11 = 1, q12 = 0;
+
   switch (placement.totalQuarterTurns) {
-    case 1: return `translate(${placement.drawWidth}px, 0) rotate(90deg)`;
-    case 2: return `translate(${placement.drawWidth}px, ${placement.drawHeight}px) rotate(180deg)`;
-    case 3: return `translate(0, ${placement.drawHeight}px) rotate(-90deg)`;
-    default: return undefined;
+    case 1:
+      q00 = 0; q01 = -1; q02 = placement.drawWidth;
+      q10 = 1; q11 = 0; q12 = 0;
+      break;
+    case 2:
+      q00 = -1; q01 = 0; q02 = placement.drawWidth;
+      q10 = 0; q11 = -1; q12 = placement.drawHeight;
+      break;
+    case 3:
+      q00 = 0; q01 = 1; q02 = 0;
+      q10 = -1; q11 = 0; q12 = placement.drawHeight;
+      break;
   }
+
+  const a = r00 * q00 + r01 * q10;
+  const b = r10 * q00 + r11 * q10;
+  const c = r00 * q01 + r01 * q11;
+  const d = r10 * q01 + r11 * q11;
+  const e = r00 * q02 + r01 * q12 + r02;
+  const f = r10 * q02 + r11 * q12 + r12;
+
+  const clean = (n: number) => {
+    const rounded = Math.round(n * 1000000) / 1000000;
+    return Object.is(rounded, -0) ? 0 : rounded;
+  };
+
+  return `matrix(${clean(a)}, ${clean(b)}, ${clean(c)}, ${clean(d)}, ${clean(e)}, ${clean(f)})`;
 }
 
 export default function CropEditor({ sourceUrl, initialTransform, landscapeFrameAspect, onCancel, onCommit }: CropEditorProps) {
   const [draft, setDraft] = useState(() => normalizeRenderTransform(initialTransform));
   const [imageSize, setImageSize] = useState<Size | null>(null);
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 });
+  const [announcement, setAnnouncement] = useState('');
+  const [angleText, setAngleText] = useState(() => draft.angleDeg.toFixed(2));
   const stageRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef(draft);
@@ -64,7 +113,12 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
     focusY: number;
     overflowX: number;
     overflowY: number;
+    angleDeg: number;
   } | null>(null);
+
+  useEffect(() => {
+    setAngleText(draft.angleDeg.toFixed(2));
+  }, [draft.angleDeg]);
 
   useEffect(() => {
     const element = stageRef.current;
@@ -116,6 +170,17 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
       );
       const nextZoom = draftRef.current.zoom * Math.exp(-deltaPixels * 0.0015);
       const bounds = element.getBoundingClientRect();
+      const cursorX = event.clientX - bounds.left;
+      const cursorY = event.clientY - bounds.top;
+      const cx = currentViewportSize.width / 2;
+      const cy = currentViewportSize.height / 2;
+      const theta = (draftRef.current.angleDeg * Math.PI) / 180;
+      const cosNegT = Math.cos(-theta);
+      const sinNegT = Math.sin(-theta);
+      const dx = cursorX - cx;
+      const dy = cursorY - cy;
+      const mappedX = cx + dx * cosNegT - dy * sinNegT;
+      const mappedY = cy + dx * sinNegT + dy * cosNegT;
       setDraft(changeZoomPreservingPoint(
         currentImageSize.width,
         currentImageSize.height,
@@ -123,14 +188,15 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
         currentViewportSize.height,
         draftRef.current,
         nextZoom,
-        event.clientX - bounds.left,
-        event.clientY - bounds.top,
+        mappedX,
+        mappedY,
       ));
     };
 
     element.addEventListener('wheel', handleWheel, { passive: false });
     return () => element.removeEventListener('wheel', handleWheel);
   }, []);
+
   const placement = useMemo(() => {
     if (!imageSize || viewportSize.width === 0 || viewportSize.height === 0) return null;
     return createCoverPlacement(
@@ -141,16 +207,30 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
       draft,
     );
   }, [draft, imageSize, viewportSize]);
+
   const canPan = Boolean(placement && (
-    placement.drawWidth - viewportSize.width > 0.5
-    || placement.drawHeight - viewportSize.height > 0.5
+    placement.overflowX > 0.5
+    || placement.overflowY > 0.5
   ));
 
+  const quantizeAngle = (val: number): number => Math.round(val * 100) / 100;
+  const clampAngle = (val: number): number => Math.min(45, Math.max(-45, quantizeAngle(val)));
+
+  const updateAngle = (angle: number) => {
+    setDraft(current => normalizeRenderTransform({ ...current, angleDeg: clampAngle(angle) }));
+  };
+
   const nudge = (deltaX: number, deltaY: number) => {
+    if (!placement) return;
+    const theta = (draft.angleDeg * Math.PI) / 180;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const localDeltaX = placement.overflowX > 0.001 ? deltaX * cosT + deltaY * sinT : 0;
+    const localDeltaY = placement.overflowY > 0.001 ? -deltaX * sinT + deltaY * cosT : 0;
     setDraft(current => normalizeRenderTransform({
       ...current,
-      focusX: clamp(current.focusX + deltaX),
-      focusY: clamp(current.focusY + deltaY),
+      focusX: clamp(current.focusX + localDeltaX),
+      focusY: clamp(current.focusY + localDeltaY),
     }));
   };
 
@@ -165,19 +245,27 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
       y: event.clientY,
       focusX: draft.focusX,
       focusY: draft.focusY,
-      overflowX: Math.max(0, placement.drawWidth - viewportSize.width),
-      overflowY: Math.max(0, placement.drawHeight - viewportSize.height),
+      overflowX: placement.overflowX,
+      overflowY: placement.overflowY,
+      angleDeg: draft.angleDeg,
     };
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const nextX = drag.overflowX > 0
-      ? clamp(drag.focusX - (event.clientX - drag.x) / drag.overflowX)
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    const theta = (drag.angleDeg * Math.PI) / 180;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const localDx = dx * cosT + dy * sinT;
+    const localDy = -dx * sinT + dy * cosT;
+    const nextX = drag.overflowX > 0.001
+      ? clamp(drag.focusX - localDx / drag.overflowX)
       : drag.focusX;
-    const nextY = drag.overflowY > 0
-      ? clamp(drag.focusY - (event.clientY - drag.y) / drag.overflowY)
+    const nextY = drag.overflowY > 0.001
+      ? clamp(drag.focusY - localDy / drag.overflowY)
       : drag.focusY;
     setDraft(current => normalizeRenderTransform({ ...current, focusX: nextX, focusY: nextY }));
   };
@@ -190,8 +278,16 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
     }
   };
 
+  const baseScale0 = placement && placement.rotatedWidth > 0 && placement.rotatedHeight > 0
+    ? Math.max(viewportSize.width / placement.rotatedWidth, viewportSize.height / placement.rotatedHeight)
+    : 0;
+  const effectiveZoom = baseScale0 > 0 && placement ? placement.scale / baseScale0 : draft.zoom;
+
   return (
     <section data-crop-editor className="mx-auto flex h-full min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 py-1 md:py-2">
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
       <header className="flex shrink-0 items-center justify-between px-1">
         <div>
           <p className="font-mono text-[10px] text-[var(--ff-amber)]" aria-hidden="true">FRAME · CROP</p>
@@ -206,7 +302,7 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
             )}
           </div>
         </div>
-        <output className="font-mono text-xs text-[var(--ff-paper-muted)]" aria-live="polite">{Math.round(draft.zoom * 100)}%</output>
+        <output className="font-mono text-xs text-[var(--ff-paper-muted)]">{Math.round(effectiveZoom * 100)}%</output>
       </header>
 
       <div
@@ -256,7 +352,7 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
               // Crop scaling owns both dimensions so the source aspect stays intact.
               maxWidth: 'none',
               maxHeight: 'none',
-              transform: imageTransform(placement),
+              transform: computePlacementMatrix(placement, viewportSize.width, viewportSize.height),
               transformOrigin: '0 0',
             } : { opacity: 0 }}
           />
@@ -294,6 +390,61 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
             className="h-11 w-full accent-[var(--ff-amber)]"
           />
         </label>
+        <div className="flex min-h-11 min-w-[240px] flex-1 items-center gap-2 text-xs text-[var(--ff-paper-muted)]">
+          <label htmlFor="crop-angle-slider" className="shrink-0">角度</label>
+          <input
+            id="crop-angle-slider"
+            type="range"
+            min="-45"
+            max="45"
+            step="0.01"
+            aria-label="角度"
+            aria-description="PageUp/PageDown 粗调 5°，Shift+方向键 1°"
+            aria-valuetext={`${draft.angleDeg.toFixed(2)} 度`}
+            value={draft.angleDeg}
+            onKeyDown={event => {
+              let step = 0;
+              if (event.key === 'PageUp') step = 5;
+              else if (event.key === 'PageDown') step = -5;
+              else if (event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowUp')) step = 1;
+              else if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowDown')) step = -1;
+              if (step !== 0) {
+                event.preventDefault();
+                updateAngle(draft.angleDeg + step);
+              }
+            }}
+            onChange={event => updateAngle(Number(event.target.value))}
+            className="h-11 w-full accent-[var(--ff-amber)]"
+          />
+          <input
+            type="number"
+            min="-45"
+            max="45"
+            step="0.01"
+            aria-label="角度数值"
+            value={angleText}
+            onChange={e => {
+              const text = e.target.value;
+              setAngleText(text);
+              const num = Number.parseFloat(text);
+              if (Number.isFinite(num) && num >= -45 && num <= 45) {
+                updateAngle(num);
+              }
+            }}
+            onBlur={() => {
+              const num = Number.parseFloat(angleText);
+              if (!Number.isFinite(num) || num < -45 || num > 45) {
+                setAngleText(draft.angleDeg.toFixed(2));
+              } else {
+                updateAngle(num);
+                setAngleText(clampAngle(num).toFixed(2));
+              }
+            }}
+            className="h-8 w-16 shrink-0 rounded border border-[var(--ff-line)] bg-[var(--ff-bg-deep)] px-1 text-center font-mono text-xs text-[var(--ff-paper)] focus:border-[var(--ff-amber)] focus:outline-none"
+          />
+          {/* 预留子任务 B 自动水平线检测按钮位置 */}
+          <div data-crop-auto-level-slot className="shrink-0" />
+        </div>
         <div className="flex shrink-0 items-center gap-2">
           <IconButton
             icon={<RotateCwIcon />}
@@ -303,18 +454,24 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
           />
           <IconButton
             icon={<ResetIcon />}
-            label="重置位置"
-            onClick={() => setDraft(current => normalizeRenderTransform({ ...DEFAULT_POSITION, quarterTurns: current.quarterTurns }))}
-            title="重置位置"
+            label="重置位置与角度"
+            title="重置位置与角度"
+            onClick={() => {
+              setDraft(current => normalizeRenderTransform({ ...DEFAULT_POSITION, quarterTurns: current.quarterTurns }));
+              setAnnouncement('已重置构图位置与角度');
+            }}
           />
         </div>
         <div className="grid shrink-0 grid-cols-2 gap-2">
           <Button variant="ghost" onClick={onCancel}>取消</Button>
-          <Button variant="primary" onClick={() => onCommit(draft)}>完成</Button>
+          <Button variant="primary" onClick={() => {
+            setAnnouncement('已应用构图');
+            onCommit(draft);
+          }}>完成</Button>
         </div>
       </footer>
     </section>
   );
 }
 
-const DEFAULT_POSITION = { focusX: 0.5, focusY: 0.5, zoom: 1 };
+const DEFAULT_POSITION = { focusX: 0.5, focusY: 0.5, zoom: 1, angleDeg: 0 };

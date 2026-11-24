@@ -51,6 +51,25 @@ Run browser groups serially. Use `npm run test:e2e:preview` for production asset
   evidence. Preserve the raw JSON record with its artifact; missing evidence,
   a fallback, timeout or rejected budget is not a valid CPU/GPU comparison.
 
+### Scenario: Crop and Straighten Rotation Geometry Contracts
+
+#### 1. Scope / Trigger
+
+Apply this contract whenever `RenderTransform`, `createCoverPlacement`, `CropEditor`,
+or gate rotation drawing changes.
+
+#### 2. Key Verification Contracts
+
+- **CA1**: At θ=0, placement geometry (`scale`, `drawWidth`, `drawHeight`, `offsetX`, `offsetY`)
+  must be bit-for-bit identical with the legacy formula, with strict normalization to prevent `-0`.
+- **CA2 & CA3**: Single image and strip renders with `angleDeg=0` and `grainIntensity=0` must
+  match baseline and main-vs-worker routes with 8x8 block mean `maxAbs < 4`.
+- **CA4**: At any valid angle within `[-45, 45]`, all four gate corners must be completely
+  covered by the drawn photo bounds in unrotated placement space.
+- **CA5**: Changing `angleDeg` must change the render key and invalidate cached artifacts.
+- **E2E UI & Layout**: 390px mobile viewport must maintain stage height > 180px, viewport width > 200px,
+  controls positioned below viewport with no horizontal overflow, and Finish button reachable.
+
 ### Scenario: Local Static HEIC/HEIF Import
 
 #### 1. Scope / Trigger

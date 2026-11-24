@@ -7,6 +7,7 @@ export const DEFAULT_RENDER_TRANSFORM: Readonly<NormalizedRenderTransform> = Obj
   focusY: 0.5,
   zoom: 1,
   quarterTurns: 0,
+  angleDeg: 0,
 });
 
 const QUARTER_TURNS = new Set<unknown>([0, 1, 2, 3]);
@@ -36,6 +37,7 @@ export function normalizeRenderTransform(value?: unknown): NormalizedRenderTrans
     quarterTurns: QUARTER_TURNS.has(candidate?.quarterTurns)
       ? candidate!.quarterTurns as QuarterTurn
       : 0,
+    angleDeg: normalizeFinite(candidate?.angleDeg, 0, -45, 45),
   };
 }
 
@@ -46,6 +48,7 @@ export function createRenderTransformKey(value?: unknown): string {
     quantize(transform.focusY),
     quantize(transform.zoom),
     transform.quarterTurns,
+    quantize(transform.angleDeg),
   ]);
 }
 
@@ -96,6 +99,10 @@ export function getAutoQuarterTurns(
   return rotated.height > rotated.width && frameWidth > frameHeight ? 1 : 0;
 }
 
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
 export interface CoverPlacement {
   userQuarterTurns: QuarterTurn;
   autoQuarterTurns: 0 | 1;
@@ -107,6 +114,13 @@ export interface CoverPlacement {
   drawHeight: number;
   offsetX: number;
   offsetY: number;
+  angleDeg: number;
+  gateBoxWidth: number;
+  gateBoxHeight: number;
+  overflowX: number;
+  overflowY: number;
+  biasX: number;
+  biasY: number;
 }
 
 export function createCoverPlacement(
@@ -126,11 +140,24 @@ export function createCoverPlacement(
   // Focus is expressed in the user-rotated view. Only the internal film-frame
   // auto rotation changes that coordinate space.
   const focus = rotateFocusAnchor(transform.focusX, transform.focusY, autoQuarterTurns);
-  const scale = Math.max(frameWidth / rotated.width, frameHeight / rotated.height) * transform.zoom;
+
+  const thetaRad = (transform.angleDeg * Math.PI) / 180;
+  const cosT = Math.cos(thetaRad);
+  const sinT = Math.abs(Math.sin(thetaRad));
+  const gateBoxWidth = frameWidth * cosT + frameHeight * sinT;
+  const gateBoxHeight = frameWidth * sinT + frameHeight * cosT;
+
+  const scale = Math.max(gateBoxWidth / rotated.width, gateBoxHeight / rotated.height) * transform.zoom;
   const drawWidth = rotated.width * scale;
   const drawHeight = rotated.height * scale;
-  const overflowX = Math.max(0, drawWidth - frameWidth);
-  const overflowY = Math.max(0, drawHeight - frameHeight);
+  const overflowX = Math.max(0, drawWidth - gateBoxWidth);
+  const overflowY = Math.max(0, drawHeight - gateBoxHeight);
+
+  const biasX = frameWidth / 2 - gateBoxWidth / 2;
+  const biasY = frameHeight / 2 - gateBoxHeight / 2;
+
+  const offsetX = biasX - overflowX * focus.x;
+  const offsetY = biasY - overflowY * focus.y;
 
   return {
     userQuarterTurns: transform.quarterTurns,
@@ -141,8 +168,15 @@ export function createCoverPlacement(
     scale,
     drawWidth,
     drawHeight,
-    offsetX: overflowX === 0 || focus.x === 0 ? 0 : -overflowX * focus.x,
-    offsetY: overflowY === 0 || focus.y === 0 ? 0 : -overflowY * focus.y,
+    offsetX: normalizeZero(offsetX),
+    offsetY: normalizeZero(offsetY),
+    angleDeg: transform.angleDeg,
+    gateBoxWidth,
+    gateBoxHeight,
+    overflowX: normalizeZero(overflowX),
+    overflowY: normalizeZero(overflowY),
+    biasX: normalizeZero(biasX),
+    biasY: normalizeZero(biasY),
   };
 }
 
@@ -184,14 +218,14 @@ export function changeZoomPreservingPoint(
   const clampedPointY = clamp(pointY, 0, frameHeight);
   const sourcePointX = (-currentPlacement.offsetX + clampedPointX) / currentPlacement.scale;
   const sourcePointY = (-currentPlacement.offsetY + clampedPointY) / currentPlacement.scale;
-  const overflowX = Math.max(0, nextPlacement.drawWidth - frameWidth);
-  const overflowY = Math.max(0, nextPlacement.drawHeight - frameHeight);
+  const overflowX = nextPlacement.overflowX;
+  const overflowY = nextPlacement.overflowY;
   const desiredOffsetX = clampedPointX - sourcePointX * nextPlacement.scale;
   const desiredOffsetY = clampedPointY - sourcePointY * nextPlacement.scale;
 
   return normalizeRenderTransform({
     ...next,
-    focusX: overflowX > 0 ? clamp(-desiredOffsetX / overflowX, 0, 1) : 0.5,
-    focusY: overflowY > 0 ? clamp(-desiredOffsetY / overflowY, 0, 1) : 0.5,
+    focusX: overflowX > 0 ? clamp((nextPlacement.biasX - desiredOffsetX) / overflowX, 0, 1) : 0.5,
+    focusY: overflowY > 0 ? clamp((nextPlacement.biasY - desiredOffsetY) / overflowY, 0, 1) : 0.5,
   });
 }

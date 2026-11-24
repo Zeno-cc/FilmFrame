@@ -92,6 +92,16 @@ Browser tests open the named disclosure before operating an advanced field. Do n
 - Keep compact capability emblems decorative (`aria-hidden`) and provide the support status through the option's accessible name. Preserve a 44px touch target for the info control even if its visible glyph is smaller.
 - Do not import spectral resource JSON to render picker metadata; use the lightweight registry. Keep explanatory cards inline rather than nesting another modal in the mobile settings Sheet.
 
+### Crop and Straighten Composition Controls
+
+- In `CropEditor`, the arbitrary angle control is named `角度`, never `拉直` (reserved strictly for physical rebate straightening `physicalStraighten`).
+- The reset button is named `重置位置与角度` and resets angle to 0, focusX/Y to 0.5, zoom to 1, while preserving `quarterTurns`.
+- The angle range is `[-45, 45]` with `step=0.01`. Values must be quantized to 0.01 before storing into `RenderTransform.angleDeg`.
+- Coarse keyboard navigation on the slider must support PageUp/PageDown (5° step) and Shift+Arrow (1° step), with description exposed in accessible attributes.
+- Angle numerical readout and input elements must have fixed widths to prevent footer reflow and stage jitter during interaction.
+- Sliders and numeric inputs must not have live regions; status announcements occur only upon reset or commit.
+- The effective zoom readout (`<output>`) inside CropEditor reflects the minimum cover magnification (`effectiveZoom = coverFactor * zoom`) and is the single `NNN%` element in the crop editor.
+
 ### Dialog Keyboard Shortcuts
 
 - Keep a visible, named button for every shortcut command; the shortcut accelerates the command and never replaces its discoverable control.
