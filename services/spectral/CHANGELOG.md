@@ -24,7 +24,7 @@ Accompanies the unmodified `SPEKTRAFILM_LICENSE.txt` in this directory.
 - Generated separate push-1/push-2 Portra Endura resources with their own source-derived film curves, exact TH-KG3 filters, direct-sRGB mid-gray calibration transform and numerical fixtures. No ordinary Portra 800 setup or measured value was substituted or retuned.
 - Both variants use the source-supported `PORTRA 800-3` / DX 1278 physical-edge identity. Their independent SVD base-canceling perforation residuals are `0.26500110271417954` over 59 valid wavelengths, rank 3. This supports the existing local perforation gate only; it is not a claim of complete native halation, grain or scanner parity.
 - Historical Portra 800 legacy-template assets remain explicitly labeled compatibility borders. Physical-spectral rendering uses the variant's own resource and does not inherit the ordinary stock's calibration or fixture acceptance.
-- Source/export and independent SVD evidence is recorded in `.trellis/tasks/11-11-spektralab-full-stock-migration/research/`. Hanatos/KG3 and global distribution blockers remain unresolved.
+- Source/export and independent SVD evidence is recorded in `.trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/research/`. Hanatos/KG3 and global distribution blockers remain unresolved.
 
 ## 2026-11-12 — CineStill 800T alias and bounded back-reflection
 

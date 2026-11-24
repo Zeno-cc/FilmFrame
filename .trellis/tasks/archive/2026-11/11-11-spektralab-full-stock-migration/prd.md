@@ -68,3 +68,5 @@ Build a complete, source-pinned mapping between SpektraLab's stock catalog and F
 - `cinestill-spatial-model`：翻译自 GPL 代码，独立数值验证仍未完成。
 
 待办：用独立来源的标准数据替换受影响常量，或取得该数据自身的许可，然后核实这些条目并撤销风险接受。
+
+> 2026-11-23 归档：v1.5.3 已签名发布，维护者确认生产升级完成。本次归档结束该发布批次的跟踪。来源清单中 4 项残余风险继续标为未核实，沿用已记录的所有者分发决定。未验收条目保留；后续取证、替换与独立验证见 [来源清单与残余风险](../../../../../ops/provenance/README.md)。

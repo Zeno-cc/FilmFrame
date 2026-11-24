@@ -30,7 +30,7 @@ The command validates the manifest schema and each listed local SHA-256 digest. 
 
 ## Residual Risk Recorded With The Distribution Decision
 
-These entries stay `unresolved` in `manifest.json` and keep appearing in the validator output. Replacing the affected data with independently sourced standards data is the tracked follow-up in tasks `11-06-spectral-license-provenance` and `11-11-spektralab-full-stock-migration`.
+These entries stay `unresolved` in `manifest.json` and keep appearing in the validator output. Replacing the affected data with independently sourced standards data remains a follow-up recorded in the archived tasks [`11-06-spectral-license-provenance`](../../.trellis/tasks/archive/2026-11/11-06-spectral-license-provenance/prd.md) and [`11-11-spektralab-full-stock-migration`](../../.trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/prd.md).
 
 1. **Spectral constants:** the original profile CC BY-SA notice does not prove separate permission for every Hanatos/observer/illuminant constant.
 2. **Portra setup derived tables and product monochrome derived tables:** derived tables that inherit those constants or come from product profile work whose redistribution terms were not independently confirmed.

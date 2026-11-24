@@ -219,6 +219,6 @@ For the positive setup case, `dump_setup` already names Velvia (`dump_setup.cpp:
 
 ## Related task documents
 
-- `.trellis/tasks/11-11-spektralab-full-stock-migration/design.md:16-30` — independent imaging and evidence requirements.
-- `.trellis/tasks/11-11-spektralab-full-stock-migration/research/upstream-catalog-map.md:28-61` — stock mapping and known provenance/geometry limits.
-- `.trellis/tasks/11-11-spektralab-full-stock-migration/prd.md:27-39` — requirement R3 and evidence/release separation.
+- `.trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/design.md:16-30` — independent imaging and evidence requirements.
+- `.trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/research/upstream-catalog-map.md:28-61` — stock mapping and known provenance/geometry limits.
+- `.trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/prd.md:27-39` — requirement R3 and evidence/release separation.

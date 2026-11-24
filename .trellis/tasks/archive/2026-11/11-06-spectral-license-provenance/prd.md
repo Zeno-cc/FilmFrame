@@ -58,3 +58,5 @@ Still unresolved, and deliberately NOT marked verified (this is the residual the
 - `cinestill-spatial-model` — translated GPL code whose independent numerical verification is still open.
 
 Remaining work: replace the affected constants with independently sourced standards data, or obtain source-specific permission, then verify the entries and withdraw the acceptance.
+
+> 2026-11-23 归档：v1.5.3 已签名发布，维护者确认生产升级完成。本次归档结束该发布批次的跟踪。来源清单中 4 项残余风险继续标为未核实，沿用已记录的所有者分发决定。未验收条目保留；后续取证、替换与独立验证见 [来源清单与残余风险](../../../../../ops/provenance/README.md)。

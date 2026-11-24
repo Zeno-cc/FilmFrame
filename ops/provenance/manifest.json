@@ -429,7 +429,7 @@
         "url": "https://github.com/andreavolpato/spektrafilm",
         "revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc"
       },
-      "upstreamPath": "src/spektrafilm/data/profiles and data/filters; exact per-profile paths and digests recorded in research/negative-stock-registry.md and .trellis/tasks/11-11-spektralab-full-stock-migration/research/push-resource-export.json",
+      "upstreamPath": "src/spektrafilm/data/profiles and data/filters; exact per-profile paths and digests recorded in research/negative-stock-registry.md and .trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/research/push-resource-export.json",
       "license": "CC-BY-SA-4.0",
       "attribution": "Original film/paper profiles by Andrea Volpato; https://github.com/andreavolpato/spektrafilm; derived tables retain CC BY-SA 4.0. Hanatos/KG3 remain separately unresolved.",
       "rightsStatus": "verified",
@@ -502,7 +502,7 @@
         "url": "https://github.com/andreavolpato/spektrafilm",
         "revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc"
       },
-      "upstreamPath": "src/spektrafilm/data/profiles/fujifilm_provia_100f.json, fujifilm_velvia_100.json, kodak_ektachrome_100.json and kodak_kodachrome_64.json; exact generated evidence in .trellis/tasks/11-11-spektralab-full-stock-migration/research/positive-export/manifest.json",
+      "upstreamPath": "src/spektrafilm/data/profiles/fujifilm_provia_100f.json, fujifilm_velvia_100.json, kodak_ektachrome_100.json and kodak_kodachrome_64.json; exact generated evidence in .trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/research/positive-export/manifest.json",
       "license": "CC-BY-SA-4.0",
       "attribution": "Original positive profiles by Andrea Volpato; https://github.com/andreavolpato/spektrafilm; direct derived tables retain CC BY-SA 4.0. Hanatos/KG3 and global distribution remain separately unresolved.",
       "rightsStatus": "verified",
@@ -535,7 +535,7 @@
         "url": "https://github.com/JamesQiu2005/SpektraLab",
         "revision": "02d82b56cf65f0f8e802a708612edc4e9a4790af"
       },
-      "upstreamPath": "engine/resources_product/profiles, paper_grades.json, neutral_print_filters.json and NOTICE.md; exact generated evidence in .trellis/tasks/11-11-spektralab-full-stock-migration/research/monochrome-export/manifest.json",
+      "upstreamPath": "engine/resources_product/profiles, paper_grades.json, neutral_print_filters.json and NOTICE.md; exact generated evidence in .trellis/tasks/archive/2026-11/11-11-spektralab-full-stock-migration/research/monochrome-export/manifest.json",
       "license": "NOASSERTION",
       "attribution": "SpektraLab product B&W profiles and Multigrade data, based on cited manufacturer data sheets; independent product notice retained. Not a spektrafilm profile and not presumed covered by CC BY-SA 4.0.",
       "rightsStatus": "unresolved",
