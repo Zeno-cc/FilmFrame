@@ -113,9 +113,11 @@ Worker 若缺资产或任一步报错，不在 Worker 内执行 legacy 模板 fa
 
 普通 cover 由共享 `RenderTransform` 控制。每张图片默认 `{focusX:0.5, focusY:0.5, zoom:1, quarterTurns:0, angleDeg:0}`，因此与旧居中 cover 等价。`focusX/focusY` 是 `[0,1]` 连续位置，`zoom` 是 `[1,3]` 的 cover 基准倍率，`quarterTurns` 为 `0..3` 的四分之一圈旋转，`angleDeg` 为 `[-45, 45]` 度的连续旋正角度（顺时针为正，默认 0）；旧 transform 缺少 zoom 时自动补 1，缺少 angleDeg 时自动补 0。
 
-`createCoverPlacement()` 计算任意角度旋转后的片门外接框（`gateBoxWidth` / `gateBoxHeight`），先应用用户旋转与任意角度旋正，再依据旋转后尺寸判断是否需要 135 画幅自动旋入；随后把连续位置映射到旋转与自动旋入后的坐标，计算最小覆盖 scale（覆盖旋转片门外接框的最小解）、`biasX/biasY`、`overflowX/overflowY` 和有界偏移。主线程与 Worker 使用同一 placement，旋转自动放大补满，拖动和缩放不会暴露空白。
+构图编辑器的「角度」是每张照片的 `RenderTransform.angleDeg`，以未应用扫描旋转的片门为基准。物理片边设置中的「拉直」是独立的 `FilmSettings.physicalStraighten`（±5°，顺时针为正）。物理 135 的单张与长条渲染先按「拉直」旋转片门并裁切，再在已旋转的片门内按「角度」旋转照片。照片的连续倾角是两者的带符号之和。构图编辑器预览显示照片相对原片门的角度，临时冲洗预览和正式成片都应用两者。因此，构图预览中的水平线在应用非零「拉直」后会随片门倾斜。
 
-竖图进入横向片窗的条件：
+`createCoverPlacement()` 在启用 135 画幅自动旋入时，先根据照片经用户 `quarterTurns` 旋转后的宽高和片窗宽高决定是否自动旋入。随后按 `angleDeg` 计算旋转片门的外接框（`gateBoxWidth` / `gateBoxHeight`），用外接框和应用用户旋转及自动旋入后的照片宽高求最小覆盖倍率，再应用用户缩放。函数根据覆盖几何计算 `biasX/biasY` 和 `overflowX/overflowY`，再结合映射后的构图位置计算有界偏移。主线程与 Worker 使用同一 placement，旋转自动放大补满，拖动和缩放不会暴露空白。
+
+启用自动旋入时，下面的 `sourceWidth` 和 `sourceHeight` 是应用用户 `quarterTurns` 后的照片宽高：
 
 ```text
 sourceHeight > sourceWidth && frameWidth > frameHeight
@@ -124,7 +126,7 @@ sourceHeight > sourceWidth && frameWidth > frameHeight
 满足时：
 
 - 片窗内顺时针 `Math.PI / 2`；
-- 旋转后以源高作为逻辑宽、源宽作为逻辑高做 cover；
+- 自动旋入后交换上述宽高，再计算 cover；
 - 单张输出最后只恢复自动旋入的角度，不撤销用户旋转。
 
 用户通过 `CropEditor` 在本地草稿中拖动照片、连续缩放、角度旋正、旋转或重置。点击完成后才把一次 normalized transform 写回 `ImageItem` 并触发即时胶片预览，pointermove 不运行昂贵 renderer。EXIF orientation 处置目标为 Safari ≥16.4。

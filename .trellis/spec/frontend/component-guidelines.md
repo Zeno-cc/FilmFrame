@@ -99,7 +99,7 @@ Browser tests open the named disclosure before operating an advanced field. Do n
 - The angle range is `[-45, 45]` with `step=0.01`. Values must be quantized to 0.01 before storing into `RenderTransform.angleDeg`.
 - Coarse keyboard navigation on the slider must support PageUp/PageDown (5° step) and Shift+Arrow (1° step), with description exposed in accessible attributes.
 - Angle numerical readout and input elements must have fixed widths to prevent footer reflow and stage jitter during interaction.
-- Sliders and numeric inputs must not have live regions; status announcements occur only upon reset or commit.
+- Do not announce intermediate angle or zoom values. Use the dedicated status region for reset, commit, and automatic straightening state changes.
 - The effective zoom readout (`<output>`) inside CropEditor reflects the minimum cover magnification (`effectiveZoom = coverFactor * zoom`) and is the single `NNN%` element in the crop editor.
 
 ### Dialog Keyboard Shortcuts

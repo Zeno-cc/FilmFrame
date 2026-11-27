@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   AUTO_STRAIGHTEN_CONSTANTS,
@@ -261,8 +263,23 @@ describe('autoStraighten synthetic fixtures', () => {
       if (result.status !== 'suggested') return;
       expect(Math.abs(result.angleDeg - -tiltDeg)).toBeLessThanOrEqual(toleranceFor(tiltDeg));
       expect(result.confidence).toBeGreaterThan(0);
+      reportAcceptance({ tiltDeg, estimatedDeg: result.angleDeg });
     },
   );
+
+  it('rejects the 45° horizontal/vertical ambiguity', async () => {
+    const result = await detectHorizon({ data: makeTiltedEdgeImageData(45) }, { quarterTurns: 0 });
+    expect(result).toEqual({ status: 'none', reason: 'vertical-structure' });
+  });
+
+  it('downsamples and rotates ImageData without a canvas', async () => {
+    const result = await detectHorizon(
+      { data: makeTiltedEdgeImageData(96, 720, 540) },
+      { quarterTurns: 1, maxSize: 256 },
+    );
+    expect(result.status).toBe('suggested');
+    if (result.status === 'suggested') expect(Math.abs(result.angleDeg + 6)).toBeLessThanOrEqual(0.5);
+  });
 
   it('reports level for a horizontal line', async () => {
     const result = await detectHorizon({ data: makeTiltedEdgeImageData(0) }, { quarterTurns: 0, canvasFactory });
@@ -311,6 +328,19 @@ describe('autoStraighten failure fixtures (zero false positives)', () => {
     if (result.status === 'none') expect(result.reason).toBe('vertical-structure');
   });
 
+  it('rejects competing tilted vertical edges in a facade with a short slanted ledge', async () => {
+    const facade = makeImageData(480, 512, (x, y) => {
+      const leftMullion = Math.abs(x - 115 - 0.12 * (y - 256)) < 9;
+      const rightMullion = Math.abs(x - 342 + 0.18 * (y - 256)) < 12;
+      const ledge = x > 190 && x < 285 && Math.abs(y - 330 - 0.1 * (x - 190)) < 5;
+      const gray = leftMullion || rightMullion ? 35 : ledge ? 125 : 218;
+      return [gray, gray, gray, 255];
+    });
+    const result = await detectHorizon({ data: facade }, { quarterTurns: 0 });
+    reportAcceptance({ name: 'competing-vertical-facade', ...result });
+    expect(result).toEqual({ status: 'none', reason: 'vertical-structure' });
+  });
+
   it('rejects a strong checkerboard fabric texture', async () => {
     const fabric = makeImageData(320, 240, (x, y) => {
       const cell = (Math.floor(x / 16) + Math.floor(y / 16)) % 2 === 0;
@@ -347,14 +377,17 @@ describe('autoStraighten abort and constants', () => {
       EDGE_MAGNITUDE_MAX_RATIO: 0.1,
       MIN_EDGE_ENERGY_RATIO: 0.001,
       PEAK_PROMINENCE_MIN: 2.5,
-      SECOND_PEAK_RATIO_MIN: 1.5,
+      SECOND_PEAK_RATIO_MIN: 1.3,
       SECOND_PEAK_SEPARATION_BINS: 8,
       AMBIGUOUS_HALF_BAND_DEG: 2,
-      REFINE_WINDOW_DEG: 3,
-      REFINE_COARSE_STEP_DEG: 0.5,
+      REFINE_WINDOW_DEG: 1,
       REFINE_FINE_STEP_DEG: 0.1,
-      REFINE_HORIZONTAL_RATIO_MIN: 1.6,
-      COARSE_REFINE_MAX_DIFF_DEG: 3,
+      EDGE_ANGLE_TOLERANCE_DEG: 20,
+      EDGE_WEIGHT_MAX: 320,
+      HORIZONTAL_TO_VERTICAL_MIN: 0.8,
+      MIN_LINE_COVERAGE: 0.32,
+      GRID_PEAK_RATIO_MIN: 0.7,
+      GRID_PEAK_COUNT_MIN: 4,
       LEVEL_BAND_DEG: 0.3,
     });
   });
@@ -380,8 +413,8 @@ describe('autoStraighten abort and constants', () => {
   });
 });
 
-describe('autoStraighten realistic photo fixtures (AC2 & AC5 & AC8)', () => {
-  function makeRealisticPhotoFixture(
+describe('autoStraighten textured synthetic fixtures and portrait rejection', () => {
+  function makeTexturedSyntheticFixture(
     angleDeg: number,
     options: {
       width?: number;
@@ -416,7 +449,7 @@ describe('autoStraighten realistic photo fixtures (AC2 & AC5 & AC8)', () => {
     });
   }
 
-  const realisticScenes = [
+  const syntheticScenes = [
     { name: 'coastline-horizon', angle: 2.4 },
     { name: 'mountain-sky-ridge', angle: -4.8 },
     { name: 'prairie-sunset-horizon', angle: 8.2 },
@@ -425,12 +458,12 @@ describe('autoStraighten realistic photo fixtures (AC2 & AC5 & AC8)', () => {
     { name: 'breakwater-pier', angle: -27.5 },
   ];
 
-  it('measures error distribution across ≥6 realistic photo scenes (median ≤ 1.0°, P90 ≤ 2.5°)', async () => {
+  it('preserves accuracy and runtime on textured synthetic scenes', async () => {
     const errorList: number[] = [];
     const executionTimes: number[] = [];
 
-    for (const scene of realisticScenes) {
-      const fixture = makeRealisticPhotoFixture(scene.angle);
+    for (const scene of syntheticScenes) {
+      const fixture = makeTexturedSyntheticFixture(scene.angle);
       const start = performance.now();
       const res = await detectHorizon({ data: fixture }, { quarterTurns: 0, canvasFactory });
       const elapsed = performance.now() - start;
@@ -445,16 +478,16 @@ describe('autoStraighten realistic photo fixtures (AC2 & AC5 & AC8)', () => {
       errorList.push(err);
     }
 
-    expect(errorList).toHaveLength(realisticScenes.length);
+    expect(errorList).toHaveLength(syntheticScenes.length);
     const sortedErrors = [...errorList].sort((a, b) => a - b);
     const medianError = sortedErrors[Math.floor(sortedErrors.length / 2)];
     const p90Error = sortedErrors[Math.floor(sortedErrors.length * 0.9)];
 
-    // AC2: 中位误差 ≤ 1.0°，90% 分位 ≤ 2.5°
+    // Preserve the existing bounds on textured synthetic inputs.
     expect(medianError).toBeLessThanOrEqual(1.0);
     expect(p90Error).toBeLessThanOrEqual(2.5);
 
-    // AC8: 单次 512 规模耗时低于 1000ms
+    // Preserve the existing 1000 ms smoke-test ceiling.
     const maxElapsed = Math.max(...executionTimes);
     expect(maxElapsed).toBeLessThan(1000);
   });
@@ -467,5 +500,88 @@ describe('autoStraighten realistic photo fixtures (AC2 & AC5 & AC8)', () => {
     if (res.status === 'none') {
       expect(res.reason).toBe('vertical-structure');
     }
+  });
+});
+
+function loadPhotoFixture(name: string): ImageBitmap {
+  const pgm = gunzipSync(readFileSync(new URL(`./fixtures/auto-straighten/${name}.pgm.gz`, import.meta.url)));
+  const header = /^P5\n(\d+) (\d+)\n255\n/.exec(pgm.toString('ascii', 0, 32));
+  if (!header) throw new Error(`Invalid PGM header for ${name}`);
+  const width = Number(header[1]);
+  const height = Number(header[2]);
+  const pixels = pgm.subarray(header[0].length);
+  if (pixels.length !== width * height) throw new Error(`Invalid pixel count for ${name}`);
+  const rgba = new Uint8ClampedArray(pixels.length * 4);
+  for (let i = 0; i < pixels.length; i += 1) {
+    const p = i * 4;
+    rgba[p] = rgba[p + 1] = rgba[p + 2] = pixels[i];
+    rgba[p + 3] = 255;
+  }
+  return new FakeImageBitmap(width, height, rgba) as unknown as ImageBitmap;
+}
+
+const annotatedPhotos = [
+  { name: 'shoeshine', from: [40, 108.5], to: [250, 133.5] },
+  { name: 'watson-family', from: [40, 180.5], to: [190, 173.5] },
+  { name: 'street-corner', from: [12, 27], to: [310, 44] },
+  { name: 'sandwich-shop', from: [32, 199.5], to: [275, 137.5] },
+  { name: 'picture-display', from: [8, 293], to: [398, 312] },
+  { name: 'general-store', from: [57, 86], to: [375, 34] },
+];
+
+function reportAcceptance(metrics: object): void {
+  if (process.env.FILMFRAME_AUTO_LEVEL_REPORT === '1') {
+    console.info(JSON.stringify(metrics));
+  }
+}
+
+function median(sorted: number[]): number {
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+}
+
+describe('autoStraighten photographic acceptance', () => {
+  it('meets median and P90 limits across six manually annotated photographs', async () => {
+    const measurements = [];
+    for (const { name, from, to } of annotatedPhotos) {
+      const correctionDeg = -Math.atan2(to[1] - from[1], to[0] - from[0]) * 180 / Math.PI;
+      const bitmap = loadPhotoFixture(name);
+      expect(Math.max(bitmap.width, bitmap.height), name).toBe(512);
+      const start = performance.now();
+      const result = await detectHorizon({ bitmap }, { quarterTurns: 0, canvasFactory });
+      const elapsedMs = performance.now() - start;
+      if (result.status !== 'suggested') {
+        throw new Error(`${name}: expected a correction, received ${JSON.stringify(result)}`);
+      }
+      const errorDeg = Math.abs(result.angleDeg - correctionDeg);
+      const measurement = { name, correctionDeg, estimatedDeg: result.angleDeg, errorDeg, elapsedMs };
+      reportAcceptance(measurement);
+      measurements.push(measurement);
+    }
+
+    expect(measurements.length).toBeGreaterThanOrEqual(6);
+    const errors = measurements.map(({ errorDeg }) => errorDeg).sort((a, b) => a - b);
+    const durations = measurements.map(({ elapsedMs }) => elapsedMs).sort((a, b) => a - b);
+    const medianErrorDeg = median(errors);
+    const p90ErrorDeg = errors[Math.ceil(0.9 * errors.length) - 1];
+    reportAcceptance({ medianErrorDeg, p90ErrorDeg, medianMs: median(durations), maxMs: durations.at(-1) });
+    expect(medianErrorDeg).toBeLessThanOrEqual(1);
+    expect(p90ErrorDeg).toBeLessThanOrEqual(2.5);
+  });
+
+  const failureScenes = [
+    ['sky only', 'sky'],
+    ['low contrast', 'low-contrast'],
+    ['portrait with tilted vertical stripes', 'vertical'],
+    ['plaid fabric close-up', 'fabric'],
+    ['crowd without a horizon', 'no-horizon'],
+    ['competing perspective lines', 'competing-perspective'],
+  ] as const;
+
+  it.each(failureScenes)('returns no correction for %s', async (scene, name) => {
+    const bitmap = loadPhotoFixture(name);
+    const result = await detectHorizon({ bitmap }, { quarterTurns: 0, canvasFactory });
+    reportAcceptance({ name, ...result });
+    expect(result.status, scene).toBe('none');
   });
 });

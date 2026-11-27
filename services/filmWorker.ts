@@ -27,6 +27,7 @@ import {
   COMPATIBILITY_135_OVERLAY,
   createKodakGoldStripLayout,
   drawKodakGoldOverlayLayer,
+  drawKodakGoldStripRowOutline,
   getReal135OverlayUrl,
   KODAK_GOLD_APERTURE_MASK_URL,
   KODAK_GOLD_BASE_URL,
@@ -780,6 +781,7 @@ function drawContinuousFilmRowBase(
     drawReal135Hole(ctx, Math.round(x), bottomY, holeW, holeH, sprocketColor);
   }
 
+  drawKodakGoldStripRowOutline(ctx, rowW, frame.filmH);
   ctx.restore();
 }
 

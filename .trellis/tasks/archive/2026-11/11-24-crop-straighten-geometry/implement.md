@@ -54,3 +54,5 @@
 ## 完成后
 
 把结果交给父任务做集成评审；**子 B 在此之前不得开工**。
+
+最终像素验收见[父任务的 CA2、CA3 记录](../11-24-crop-straighten/evidence/render-pixel-parity.md)。

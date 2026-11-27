@@ -64,6 +64,7 @@ or gate rotation drawing changes.
   must be bit-for-bit identical with the legacy formula, with strict normalization to prevent `-0`.
 - **CA2 & CA3**: Single image and strip renders with `angleDeg=0` and `grainIntensity=0` must
   match baseline and main-vs-worker routes with 8x8 block mean `maxAbs < 4`.
+- **Auto-level**: Measure error on at least six manually annotated photographs (median ≤ 1.0°, P90 ≤ 2.5°). Require no suggestion on the failure fixtures for sky, vertical structure, low contrast, fabric, and scenes without a horizon.
 - **CA4**: At any valid angle within `[-45, 45]`, all four gate corners must be completely
   covered by the drawn photo bounds in unrotated placement space.
 - **CA5**: Changing `angleDeg` must change the render key and invalidate cached artifacts.

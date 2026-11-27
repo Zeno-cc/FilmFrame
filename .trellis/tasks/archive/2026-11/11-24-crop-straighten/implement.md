@@ -32,9 +32,22 @@
 
 ## 集成评审（父任务持有）
 
-- [ ] 子 A 与子 B 都已完成后，合并结果上跑 `npm run check`、`npm run test:e2e`、`git diff --check`。
-- [ ] CA1–CA8 逐条对证据；未执行或未通过的项标为未验证，不计入通过。
-- [ ] 全页面只有一处 `NNN%` 文本节点（既有 `frontend-redesign.spec.ts:784-786` 是唯一可见性断言）。
-- [ ] 390px：`frontend-redesign.spec.ts:797-826` 的 stage/controls 断言与「完成」可达性仍成立。
-- [ ] 文档清单逐项核对完毕。
-- [ ] 明确记录不可验证项：真实 GPU、真机 iOS Safari、Safari <16.4、生产环境。
+- [x] 子 A 与子 B 都已完成后，合并结果上跑 `npm run check`、`npm run test:e2e`、`git diff --check`。
+- [x] CA1–CA8 逐条对证据；未执行或未通过的项标为未验证，不计入通过。
+- [x] 全页面只有一处 `NNN%` 文本节点（既有 `frontend-redesign.spec.ts:784-786` 是唯一可见性断言）。
+- [x] 390px：`frontend-redesign.spec.ts:797-826` 的 stage/controls 断言与「完成」可达性仍成立。
+- [x] 文档清单逐项核对完毕。
+- [x] 明确记录不可验证项：真实 GPU、真机 iOS Safari、Safari <16.4、生产环境。
+
+## 最终验收
+
+| 门槛 | 复验证据 |
+| --- | --- |
+| CA1 | `renderTransform.test.ts` 验证旧放置公式逐位相等，覆盖无溢出和零焦点。 |
+| CA2、CA3 | [渲染像素比对](evidence/render-pixel-parity.md) 八项均通过。 |
+| CA4、CA5 | 单测验证旋转后片窗四角覆盖，以及单张与长条结果键随角度变化。 |
+| CA6 | Chromium 裁切用例确认构图控件名称为「角度」，物理 135 设置的「拉直」经源码核对仍独立。物理栅格单测验证 3° 与 12° 合成 15°。 |
+| CA7 | 核对渲染、产品流程、文件映射、README、PRODUCT 和三份 frontend spec。同步检测方法及物理拉直交互，其余条目已有对应说明。 |
+| CA8 | `npm run check` 通过，包括 437 项单测、光谱一致性、类型检查和构建。Terra 在 Chromium、Firefox 和 WebKit 跑完配置的 152 项 E2E，147 通过、0 失败、5 项按硬件 WebGL2 能力跳过（32.1 分钟）。`git diff --check` 通过。Chromium 构图用例覆盖唯一缩放文本、390px 「完成」、异步取消及方向键平移。 |
+
+[自动旋正验收](../11-24-crop-straighten-auto-level/evidence.md)覆盖 6 张人工标注照片，中位误差 0.254°、P90 1.918°，7 个失败场景零误报。真实 GPU、iPhone Safari 真机、Safari <16.4、生产环境未验证。

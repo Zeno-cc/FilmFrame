@@ -1649,6 +1649,7 @@ const App: React.FC = () => {
                 <CropEditor
                   sourceUrl={previewImageItem.previewUrl}
                   initialTransform={previewImageItem.transform}
+                  renderConfigReady={renderConfigReady}
                   landscapeFrameAspect={isReal135Mode
                     ? (settings.edgeRenderMode === 'physical135'
                         ? FULL_FRAME_135.gateWidthMm / FULL_FRAME_135.gateHeightMm

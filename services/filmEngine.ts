@@ -31,6 +31,7 @@ import {
   createKodakGoldOverlayLayout,
   COMPATIBILITY_135_OVERLAY,
   drawKodakGoldOverlayLayer,
+  drawKodakGoldStripRowOutline,
   getReal135OverlayUrl,
   KodakGoldOverlayLayout,
   supportsReal135Template,
@@ -822,6 +823,7 @@ function drawContinuousFilmRowBase(
     layout.frameStride,
     getReal135SprocketColor(settings) ?? '#020100',
   );
+  drawKodakGoldStripRowOutline(ctx, rowW, frame.filmH);
   ctx.restore();
 }
 
@@ -842,12 +844,6 @@ function drawContinuousSprocketHoles(
     drawReal135Hole(ctx, Math.round(x), topY, holeW, holeH, color);
     drawReal135Hole(ctx, Math.round(x), bottomY, holeW, holeH, color);
   }
-
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = Math.max(1, Math.round(frame.filmH * 0.002));
-  ctx.strokeRect(2, 2, rowW - 4, frame.filmH - 4);
-  ctx.restore();
 }
 
 function drawContinuousStripMarkings(

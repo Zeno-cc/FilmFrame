@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RenderTransform } from '../types';
 import {
   changeZoomPreservingPoint,
@@ -18,6 +18,7 @@ interface CropEditorProps {
   sourceUrl: string;
   initialTransform?: RenderTransform;
   landscapeFrameAspect?: number;
+  renderConfigReady: boolean;
   onCancel: () => void;
   onCommit: (transform: NormalizedRenderTransform) => void;
 }
@@ -95,7 +96,7 @@ function computePlacementMatrix(
   return `matrix(${clean(a)}, ${clean(b)}, ${clean(c)}, ${clean(d)}, ${clean(e)}, ${clean(f)})`;
 }
 
-export default function CropEditor({ sourceUrl, initialTransform, landscapeFrameAspect, onCancel, onCommit }: CropEditorProps) {
+export default function CropEditor({ sourceUrl, initialTransform, landscapeFrameAspect, renderConfigReady, onCancel, onCommit }: CropEditorProps) {
   const [draft, setDraft] = useState(() => normalizeRenderTransform(initialTransform));
   const [imageSize, setImageSize] = useState<Size | null>(null);
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 });
@@ -128,23 +129,16 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
     }
   }, [draft.angleDeg]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // 切换照片或卸载时取消在途请求并丢弃结果
-    requestIdRef.current += 1;
-    abortControllerRef.current?.abort();
     setIsDetecting(false);
+    setAnnouncement('');
     return () => {
       requestIdRef.current += 1;
       abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
     };
   }, [sourceUrl]);
-
-  useEffect(() => {
-    // quarterTurns 变化时坐标系改变，取消在途请求并丢弃结果
-    requestIdRef.current += 1;
-    abortControllerRef.current?.abort();
-    setIsDetecting(false);
-  }, [draft.quarterTurns]);
 
   useEffect(() => {
     const element = stageRef.current;
@@ -242,11 +236,18 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
   const quantizeAngle = (val: number): number => Math.round(val * 100) / 100;
   const clampAngle = (val: number): number => Math.min(45, Math.max(-45, quantizeAngle(val)));
 
-  const updateAngle = (angle: number) => {
-    // 用户手动调整角度时取消在途检测并丢弃结果
+  const cancelDetection = () => {
+    const controller = abortControllerRef.current;
+    if (!controller) return;
     requestIdRef.current += 1;
-    abortControllerRef.current?.abort();
+    controller.abort();
+    abortControllerRef.current = null;
     setIsDetecting(false);
+    setAnnouncement('');
+  };
+
+  const updateAngle = (angle: number) => {
+    cancelDetection();
     setDraft(current => normalizeRenderTransform({ ...current, angleDeg: clampAngle(angle) }));
   };
 
@@ -264,9 +265,8 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
 
   const handleAutoStraighten = async () => {
     const img = imageElementRef.current;
-    if (!img || !imageSize || isDetecting) return;
+    if (!renderConfigReady || !img || !imageSize || abortControllerRef.current) return;
 
-    abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const reqId = ++requestIdRef.current;
@@ -275,12 +275,14 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
     setIsDetecting(true);
     setAnnouncement('检测中');
 
+    let bitmap: ImageBitmap | undefined;
     try {
       let source: StraightenSource;
       try {
-        const bitmap = await createImageBitmap(img);
+        bitmap = await createImageBitmap(img);
         source = { bitmap };
       } catch {
+        if (controller.signal.aborted) return;
         const canvas = document.createElement('canvas');
         canvas.width = img.naturalWidth;
         canvas.height = img.naturalHeight;
@@ -290,18 +292,13 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
         source = { data: ctx.getImageData(0, 0, canvas.width, canvas.height) };
       }
 
+      if (controller.signal.aborted) return;
       const result = await detectHorizon(source, {
         quarterTurns: turns,
         signal: controller.signal,
       });
 
-      if ('bitmap' in source) {
-        source.bitmap.close?.();
-      }
-
       if (reqId !== requestIdRef.current) return;
-
-      setIsDetecting(false);
 
       if (result.status === 'suggested') {
         const quant = quantizeAngle(result.angleDeg);
@@ -319,8 +316,13 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
       if ((err as Error)?.name === 'AbortError' || reqId !== requestIdRef.current) {
         return;
       }
-      setIsDetecting(false);
       setAnnouncement('检测失败，可手动调整');
+    } finally {
+      bitmap?.close();
+      if (reqId === requestIdRef.current) {
+        abortControllerRef.current = null;
+        setIsDetecting(false);
+      }
     }
   };
 
@@ -329,8 +331,12 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
     const theta = (draft.angleDeg * Math.PI) / 180;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
-    const localDeltaX = placement.overflowX > 0.001 ? deltaX * cosT + deltaY * sinT : 0;
-    const localDeltaY = placement.overflowY > 0.001 ? -deltaX * sinT + deltaY * cosT : 0;
+    const overflowX = placement.overflowX > 0.001 ? placement.overflowX : 0;
+    const overflowY = placement.overflowY > 0.001 ? placement.overflowY : 0;
+    const screenDx = deltaX * (overflowX || overflowY);
+    const screenDy = deltaY * (overflowY || overflowX);
+    const localDeltaX = overflowX > 0 ? (screenDx * cosT + screenDy * sinT) / overflowX : 0;
+    const localDeltaY = overflowY > 0 ? (-screenDx * sinT + screenDy * cosT) / overflowY : 0;
     setDraft(current => normalizeRenderTransform({
       ...current,
       focusX: clamp(current.focusX + localDeltaX),
@@ -406,7 +412,7 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
             )}
           </div>
         </div>
-        <output className="font-mono text-xs text-[var(--ff-paper-muted)]">{Math.round(effectiveZoom * 100)}%</output>
+        <output aria-live="off" className="font-mono text-xs text-[var(--ff-paper-muted)]">{Math.round(effectiveZoom * 100)}%</output>
       </header>
 
       <div
@@ -553,7 +559,7 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
             <Button
               variant="secondary"
               size="sm"
-              disabled={isDetecting || !imageSize}
+              disabled={!renderConfigReady || isDetecting || !imageSize}
               loading={isDetecting}
               aria-label="自动"
               onClick={handleAutoStraighten}
@@ -568,13 +574,17 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
             icon={<RotateCwIcon />}
             label="顺时针旋转 90 度"
             title="旋转 90°"
-            onClick={() => setDraft(current => normalizeRenderTransform({ ...current, quarterTurns: ((current.quarterTurns + 1) % 4) as 0 | 1 | 2 | 3 }))}
+            onClick={() => {
+              cancelDetection();
+              setDraft(current => normalizeRenderTransform({ ...current, quarterTurns: ((current.quarterTurns + 1) % 4) as 0 | 1 | 2 | 3 }));
+            }}
           />
           <IconButton
             icon={<ResetIcon />}
             label="重置位置与角度"
             title="重置位置与角度"
             onClick={() => {
+              cancelDetection();
               setDraft(current => normalizeRenderTransform({ ...DEFAULT_POSITION, quarterTurns: current.quarterTurns }));
               setAnnouncement('已重置构图位置与角度');
             }}
@@ -583,6 +593,7 @@ export default function CropEditor({ sourceUrl, initialTransform, landscapeFrame
         <div className="grid shrink-0 grid-cols-2 gap-2">
           <Button variant="ghost" onClick={onCancel}>取消</Button>
           <Button variant="primary" onClick={() => {
+            cancelDetection();
             setAnnouncement('已应用构图');
             onCommit(draft);
           }}>完成</Button>

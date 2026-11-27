@@ -2,15 +2,13 @@
  * 一键自动水平线检测（纯本地、纯计算）。
  *
  * 该服务只读取像素，不访问网络、不写入任何设置、不进入导出流程。
- * 在浏览器中默认使用 OffscreenCanvas 把位图 / ImageData 下采样并按
- * `quarterTurns × 90°` 对齐到显示坐标系；分析画布不参与渲染流水线的
+ * 在浏览器中用 OffscreenCanvas 处理位图，ImageData 则直接采样像素。
+ * 两条路径均按 `quarterTurns × 90°` 对齐到显示坐标系；分析画布不参与渲染流水线的
  * `assertCanvasBudget` 准入。
  *
  * 算法为两级：
- *   1. 粗筛：Sobel 梯度 -> 幅值加权方向直方图（方向折叠到 [0°, 90°)）
- *      寻找主导候选；
- *   2. 细化：候选 ±3° 窗口内用投影剖面方差 + 二次插值，并用
- *      “候选方向 / 正交方向”的投影方差比判定水平结构，拒绝竖直结构。
+ *   1. 粗筛：Sobel 边缘按方向投票，用同一直线上的支持度筛选候选。
+ *   2. 细化：在候选附近细扫 Hough 峰值并做二次插值，检查线段覆盖与方向歧义。
  */
 
 export type StraightenNoSuggestionReason =
@@ -35,7 +33,7 @@ export interface AnalysisCanvas2D {
   translate(x: number, y: number): void;
   rotate(angle: number): void;
   scale(x: number, y: number): void;
-  drawImage(image: ImageBitmap | ImageData, dx: number, dy: number, dw: number, dh: number): void;
+  drawImage(image: ImageBitmap, dx: number, dy: number, dw: number, dh: number): void;
   getImageData(sx: number, sy: number, sw: number, sh: number): ImageData;
   imageSmoothingEnabled: boolean;
   imageSmoothingQuality: 'low' | 'medium' | 'high';
@@ -70,14 +68,17 @@ export const AUTO_STRAIGHTEN_CONSTANTS = {
   EDGE_MAGNITUDE_MAX_RATIO: 0.1,
   MIN_EDGE_ENERGY_RATIO: 0.001,
   PEAK_PROMINENCE_MIN: 2.5,
-  SECOND_PEAK_RATIO_MIN: 1.5,
+  SECOND_PEAK_RATIO_MIN: 1.3,
   SECOND_PEAK_SEPARATION_BINS: 8,
   AMBIGUOUS_HALF_BAND_DEG: 2,
-  REFINE_WINDOW_DEG: 3,
-  REFINE_COARSE_STEP_DEG: 0.5,
+  REFINE_WINDOW_DEG: 1,
   REFINE_FINE_STEP_DEG: 0.1,
-  REFINE_HORIZONTAL_RATIO_MIN: 1.6,
-  COARSE_REFINE_MAX_DIFF_DEG: 3,
+  EDGE_ANGLE_TOLERANCE_DEG: 20,
+  EDGE_WEIGHT_MAX: 320,
+  HORIZONTAL_TO_VERTICAL_MIN: 0.8,
+  MIN_LINE_COVERAGE: 0.32,
+  GRID_PEAK_RATIO_MIN: 0.7,
+  GRID_PEAK_COUNT_MIN: 4,
   LEVEL_BAND_DEG: 0.3,
 } as const;
 
@@ -85,19 +86,6 @@ interface PixelBuffer {
   width: number;
   height: number;
   data: Uint8ClampedArray;
-}
-
-interface CoarseResult {
-  bins: Float64Array;
-  binCount: number;
-  binWidthDeg: number;
-  edgeEnergyRatio: number;
-  totalWeight: number;
-  peakWeight: number;
-  secondPeakWeight: number;
-  prominence: number;
-  /** 折叠到 [0°, 90°) 的主导方向。 */
-  foldedAngleDeg: number;
 }
 
 function createAbortError(): Error {
@@ -129,12 +117,51 @@ function createDefaultCanvas(width: number, height: number): AnalysisCanvas | nu
   }
 }
 
-function toGray(buffer: PixelBuffer): Float32Array {
-  const { width, height, data } = buffer;
+function luminance(data: Uint8ClampedArray, pixel: number): number {
+  const p = pixel * 4;
+  return 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+}
+
+function toGray({ width, height, data }: PixelBuffer): Float32Array {
   const gray = new Float32Array(width * height);
-  for (let i = 0; i < width * height; i += 1) {
-    const p = i * 4;
-    gray[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+  for (let i = 0; i < gray.length; i += 1) {
+    gray[i] = luminance(data, i);
+  }
+  return gray;
+}
+
+/** ImageData is not a CanvasImageSource. Sample directly into the bounded analysis raster. */
+function resampleGray(
+  source: PixelBuffer,
+  width: number,
+  height: number,
+  quarterTurns: DetectOptions['quarterTurns'],
+  scale: number,
+): Float32Array {
+  if (quarterTurns === 0 && scale === 1) return toGray(source);
+  const gray = new Float32Array(width * height);
+  const cos = [1, 0, -1, 0][quarterTurns];
+  const sin = [0, 1, 0, -1][quarterTurns];
+  const cx = (source.width - 1) / 2;
+  const cy = (source.height - 1) / 2;
+  for (let y = 0; y < height; y += 1) {
+    const dy = (y - (height - 1) / 2) / scale;
+    for (let x = 0; x < width; x += 1) {
+      const dx = (x - (width - 1) / 2) / scale;
+      const sx = clamp(cx + dx * cos + dy * sin, 0, source.width - 1);
+      const sy = clamp(cy - dx * sin + dy * cos, 0, source.height - 1);
+      const x0 = Math.floor(sx);
+      const y0 = Math.floor(sy);
+      const x1 = Math.min(x0 + 1, source.width - 1);
+      const y1 = Math.min(y0 + 1, source.height - 1);
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const top = luminance(source.data, y0 * source.width + x0) * (1 - fx)
+        + luminance(source.data, y0 * source.width + x1) * fx;
+      const bottom = luminance(source.data, y1 * source.width + x0) * (1 - fx)
+        + luminance(source.data, y1 * source.width + x1) * fx;
+      gray[y * width + x] = top * (1 - fy) + bottom * fy;
+    }
   }
   return gray;
 }
@@ -194,263 +221,191 @@ function sobel(gray: Float32Array, width: number, height: number): SobelResult {
   return { gx, gy, mag, maxMag };
 }
 
-function buildCoarse(
-  gx: Float32Array,
-  gy: Float32Array,
-  mag: Float32Array,
-  maxMag: number,
-  width: number,
-  height: number,
-): CoarseResult {
-  const binWidthDeg = AUTO_STRAIGHTEN_CONSTANTS.COARSE_BIN_WIDTH_DEG;
-  const binCount = Math.ceil(90 / binWidthDeg);
-  const bins = new Float64Array(binCount);
+interface Edge {
+  x: number;
+  y: number;
+  angle: number;
+  weight: number;
+}
+
+const DEG_TO_RAD = Math.PI / 180;
+
+function collectEdges({ gx, gy, mag, maxMag }: SobelResult, width: number, height: number) {
   const magnitudeThreshold = Math.max(
     AUTO_STRAIGHTEN_CONSTANTS.EDGE_MAGNITUDE_MIN,
     maxMag * AUTO_STRAIGHTEN_CONSTANTS.EDGE_MAGNITUDE_MAX_RATIO,
   );
-
-  let strongCount = 0;
-  const totalPixels = width * height;
-  for (let i = 0; i < totalPixels; i += 1) {
-    const m = mag[i];
-    if (m < magnitudeThreshold) continue;
-    strongCount += 1;
-
-    let lineAngleDeg = (Math.atan2(gy[i], gx[i]) * 180) / Math.PI - 90;
-    lineAngleDeg = ((lineAngleDeg % 180) + 180) % 180;
-    if (lineAngleDeg >= 90) lineAngleDeg -= 90;
-    if (lineAngleDeg < 0) lineAngleDeg += 90;
-
-    let bin = Math.floor(lineAngleDeg / binWidthDeg);
-    if (bin >= binCount) bin = binCount - 1;
-    if (bin < 0) bin = 0;
-    bins[bin] += m;
-  }
-
-  let totalWeight = 0;
-  let peakWeight = 0;
-  let peakBin = 0;
-  for (let i = 0; i < binCount; i += 1) {
-    totalWeight += bins[i];
-    if (bins[i] > peakWeight) {
-      peakWeight = bins[i];
-      peakBin = i;
+  const binWidth = AUTO_STRAIGHTEN_CONSTANTS.COARSE_BIN_WIDTH_DEG;
+  const bins: Edge[][] = Array.from({ length: 180 / binWidth }, () => []);
+  let count = 0;
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x;
+      const m = mag[i];
+      if (m < magnitudeThreshold) continue;
+      const normal = Math.abs(gx[i]) > Math.abs(gy[i]) ? 1 : width;
+      if (m < mag[i - normal] || m <= mag[i + normal]) continue;
+      const angle = (Math.atan2(gy[i], gx[i]) / DEG_TO_RAD + 270) % 180;
+      const bin = Math.round(angle / binWidth) % bins.length;
+      bins[bin].push({ x, y, angle, weight: Math.min(m, AUTO_STRAIGHTEN_CONSTANTS.EDGE_WEIGHT_MAX) });
+      count += 1;
     }
   }
+  return { bins, count };
+}
 
-  const meanWeight = totalWeight / binCount;
-  const prominence = totalWeight > 0 ? peakWeight / meanWeight : 0;
-
-  let secondPeakWeight = 0;
-  for (let i = 0; i < binCount; i += 1) {
-    if (i === peakBin) continue;
-    const linearSeparation = Math.abs(i - peakBin);
-    const separation = Math.min(linearSeparation, binCount - linearSeparation);
-    if (separation >= AUTO_STRAIGHTEN_CONSTANTS.SECOND_PEAK_SEPARATION_BINS && bins[i] > secondPeakWeight) {
-      secondPeakWeight = bins[i];
+/** Vote only with gradients whose edge orientation supports this angle. */
+function forAlignedEdges(bins: Edge[][], theta: number, visit: (edge: Edge) => void): void {
+  const tolerance = AUTO_STRAIGHTEN_CONSTANTS.EDGE_ANGLE_TOLERANCE_DEG;
+  const binWidth = AUTO_STRAIGHTEN_CONSTANTS.COARSE_BIN_WIDTH_DEG;
+  const first = Math.ceil((theta - tolerance) / binWidth - 0.5);
+  const last = Math.floor((theta + tolerance) / binWidth + 0.5);
+  for (let bin = first; bin <= last; bin += 1) {
+    const wrapped = (bin + bins.length) % bins.length;
+    for (const edge of bins[wrapped]) {
+      const distance = Math.abs(theta - edge.angle);
+      if (Math.min(distance, Math.abs(distance - 180)) <= tolerance) visit(edge);
     }
   }
-
-  // Refine coarse peak angle by local circular centroid around peakBin
-  let localWeightSum = 0;
-  let localAngleOffsetSum = 0;
-  for (let offset = -2; offset <= 2; offset += 1) {
-    const b = (peakBin + offset + binCount) % binCount;
-    const w = bins[b];
-    localWeightSum += w;
-    localAngleOffsetSum += offset * binWidthDeg * w;
-  }
-  const localAngleOffset = localWeightSum > 0 ? localAngleOffsetSum / localWeightSum : 0;
-  let peakAngleDeg = (peakBin + 0.5) * binWidthDeg + localAngleOffset;
-  peakAngleDeg = ((peakAngleDeg % 90) + 90) % 90;
-
-  return {
-    bins,
-    binCount,
-    binWidthDeg,
-    edgeEnergyRatio: strongCount / totalPixels,
-    totalWeight,
-    peakWeight,
-    secondPeakWeight,
-    prominence,
-    foldedAngleDeg: peakAngleDeg,
-  };
 }
 
-function sampleBilinear(gray: Float32Array, width: number, height: number, x: number, y: number): number {
-  let cx = x;
-  let cy = y;
-  if (cx < 0) cx = 0;
-  else if (cx > width - 1) cx = width - 1;
-  if (cy < 0) cy = 0;
-  else if (cy > height - 1) cy = height - 1;
-
-  const x0 = Math.floor(cx);
-  const y0 = Math.floor(cy);
-  const x1 = Math.min(width - 1, x0 + 1);
-  const y1 = Math.min(height - 1, y0 + 1);
-  const fx = cx - x0;
-  const fy = cy - y0;
-
-  const i00 = y0 * width + x0;
-  const i10 = y0 * width + x1;
-  const i01 = y1 * width + x0;
-  const i11 = y1 * width + x1;
-  const top = gray[i00] * (1 - fx) + gray[i10] * fx;
-  const bottom = gray[i01] * (1 - fx) + gray[i11] * fx;
-  return top * (1 - fy) + bottom * fy;
+function smoothedVote(votes: Float64Array, index: number): number {
+  return votes[index] + 0.5 * (votes[index - 1] + votes[index + 1]);
 }
 
-/**
- * 计算把图像按 -theta 旋转后的水平投影（逐行求和）方差。
- * 当图像中存在方向为 theta（顺时针，从水平线起算）的直线时，
- * 该值会明显高于其正交方向。
- */
-function projectionVariance(gray: Float32Array, width: number, height: number, thetaDeg: number): number {
-  const cx = (width - 1) / 2;
-  const cy = (height - 1) / 2;
-  const theta = (thetaDeg * Math.PI) / 180;
-  const cosT = Math.cos(theta);
-  const sinT = Math.sin(theta);
-
-  const rowSums = new Float64Array(height);
-  let total = 0;
-  for (let y = 0; y < height; y += 1) {
-    let rowSum = 0;
-    for (let x = 0; x < width; x += 1) {
-      const dx = x - cx;
-      const dy = y - cy;
-      const sx = cx + dx * cosT - dy * sinT;
-      const sy = cy + dx * sinT + dy * cosT;
-      rowSum += sampleBilinear(gray, width, height, sx, sy);
-    }
-    rowSums[y] = rowSum;
-    total += rowSum;
-  }
-
-  const mean = total / height;
-  let variance = 0;
-  for (let y = 0; y < height; y += 1) {
-    const delta = rowSums[y] - mean;
-    variance += delta * delta;
-  }
-  return variance / height;
-}
-
-interface RefineResult {
-  thetaDeg: number;
-  score: number;
-  horizontalRatio: number;
-}
-
-function refineAngle(gray: Float32Array, width: number, height: number, theta0Deg: number): RefineResult {
-  const windowDeg = AUTO_STRAIGHTEN_CONSTANTS.REFINE_WINDOW_DEG;
-  const coarseStep = AUTO_STRAIGHTEN_CONSTANTS.REFINE_COARSE_STEP_DEG;
-  const fineStep = AUTO_STRAIGHTEN_CONSTANTS.REFINE_FINE_STEP_DEG;
-
-  let bestTheta = theta0Deg;
-  let bestScore = -Infinity;
-  for (let t = theta0Deg - windowDeg; t <= theta0Deg + windowDeg + 1e-9; t += coarseStep) {
-    const score = projectionVariance(gray, width, height, t);
-    if (score > bestScore) {
-      bestScore = score;
-      bestTheta = t;
+function linePeak(bins: Edge[][], votes: Float64Array, offset: number, theta: number) {
+  const radians = theta * DEG_TO_RAD;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  votes.fill(0);
+  forAlignedEdges(bins, theta, ({ x, y, weight }) => {
+    const rho = offset + y * cos - x * sin;
+    const bin = Math.floor(rho);
+    const fraction = rho - bin;
+    votes[bin] += weight * (1 - fraction);
+    votes[bin + 1] += weight * fraction;
+  });
+  let score = 0;
+  let index = 0;
+  for (let i = 1; i < votes.length - 1; i += 1) {
+    const value = smoothedVote(votes, i);
+    if (value > score) {
+      score = value;
+      index = i;
     }
   }
-
-  for (let t = bestTheta - coarseStep; t <= bestTheta + coarseStep + 1e-9; t += fineStep) {
-    const score = projectionVariance(gray, width, height, t);
-    if (score > bestScore) {
-      bestScore = score;
-      bestTheta = t;
-    }
-  }
-
-  const left = projectionVariance(gray, width, height, bestTheta - fineStep);
-  const right = projectionVariance(gray, width, height, bestTheta + fineStep);
-  let interpolated = bestTheta;
-  const denominator = left - 2 * bestScore + right;
-  if (denominator !== 0) {
-    const delta = 0.5 * (left - right) / denominator;
-    if (Number.isFinite(delta) && Math.abs(delta) <= 1) {
-      interpolated = bestTheta + delta * fineStep;
-    }
-  }
-
-  const scoreAtTheta = projectionVariance(gray, width, height, interpolated);
-  const scoreAtOrthogonal = projectionVariance(gray, width, height, interpolated + 90);
-  const horizontalRatio = scoreAtTheta / (scoreAtOrthogonal + 1e-6);
-
-  return { thetaDeg: interpolated, score: scoreAtTheta, horizontalRatio };
+  return { theta, score, rho: index - offset };
 }
 
-function confidenceFrom(
-  edgeEnergyRatio: number,
-  coarseProminence: number,
-  horizontalRatio: number,
-): number {
-  const energy = clamp(edgeEnergyRatio / 0.02, 0, 1);
-  const prominence = clamp((coarseProminence - 1) / (AUTO_STRAIGHTEN_CONSTANTS.PEAK_PROMINENCE_MIN - 1), 0, 1);
-  const horizontal = clamp(
-    (horizontalRatio - 1) / (AUTO_STRAIGHTEN_CONSTANTS.REFINE_HORIZONTAL_RATIO_MIN - 1),
-    0,
-    1,
-  );
-  return clamp((energy + prominence + horizontal) / 3, 0, 1);
+function lineCoverage(bins: Edge[][], theta: number, rho: number, width: number): number {
+  const radians = theta * DEG_TO_RAD;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const columns = new Uint8Array(width);
+  forAlignedEdges(bins, theta, ({ x, y }) => {
+    if (Math.abs(y * cos - x * sin - rho) <= 1.5) columns[x] = 1;
+  });
+  return columns.reduce((total, value) => total + value, 0) / width;
 }
 
-async function analyzeImageData(buffer: PixelBuffer, signal?: AbortSignal): Promise<StraightenDetection> {
-  const width = buffer.width;
-  const height = buffer.height;
+/** Several similarly strong lines in both directions indicate a repeating grid. */
+function hasRepeatedLines(bins: Edge[][], votes: Float64Array, offset: number, theta: number): boolean {
+  const peak = linePeak(bins, votes, offset, theta);
+  const threshold = peak.score * AUTO_STRAIGHTEN_CONSTANTS.GRID_PEAK_RATIO_MIN;
+  if (threshold === 0) return false;
+  let count = 0;
+  for (let i = 1; i < votes.length - 1; i += 1) {
+    if (smoothedVote(votes, i) < threshold) continue;
+    count += 1;
+    if (count >= AUTO_STRAIGHTEN_CONSTANTS.GRID_PEAK_COUNT_MIN) return true;
+    // Consecutive bins in the same peak describe one line.
+    while (i + 1 < votes.length - 1 && smoothedVote(votes, i + 1) >= threshold) i += 1;
+  }
+  return false;
+}
+
+async function analyzeGray(
+  pixels: Float32Array,
+  width: number,
+  height: number,
+  signal?: AbortSignal,
+): Promise<StraightenDetection> {
   if (width < 8 || height < 8) {
     return { status: 'none', reason: 'low-contrast' };
   }
 
-  const gray = boxBlur3x3(toGray(buffer), width, height);
-  const { gx, gy, mag, maxMag } = sobel(gray, width, height);
-  const coarse = buildCoarse(gx, gy, mag, maxMag, width, height);
-
-  if (coarse.edgeEnergyRatio < AUTO_STRAIGHTEN_CONSTANTS.MIN_EDGE_ENERGY_RATIO || coarse.totalWeight <= 0) {
+  const gray = boxBlur3x3(pixels, width, height);
+  const { bins, count } = collectEdges(sobel(gray, width, height), width, height);
+  const edgeRatio = count / (width * height);
+  if (edgeRatio < AUTO_STRAIGHTEN_CONSTANTS.MIN_EDGE_ENERGY_RATIO) {
     return { status: 'none', reason: 'low-contrast' };
   }
-  if (coarse.prominence < AUTO_STRAIGHTEN_CONSTANTS.PEAK_PROMINENCE_MIN) {
+
+  const offset = Math.ceil(Math.hypot(width, height)) + 2;
+  const votes = new Float64Array(2 * offset);
+  const binWidth = AUTO_STRAIGHTEN_CONSTANTS.COARSE_BIN_WIDTH_DEG;
+  const angleScores = Array.from({ length: bins.length }, (_, index) => linePeak(bins, votes, offset, index * binWidth - 45));
+  // Keep orthogonal candidates separate: folding them together lets vertical-only
+  // scenes lend their votes to directions with no horizontal support.
+  const horizontal = angleScores.filter(({ theta }) => theta <= 45);
+  const vertical = angleScores.filter(({ theta }) => theta > 45);
+  const strongest = (peak: (typeof angleScores)[number], candidate: (typeof angleScores)[number]) =>
+    candidate.score > peak.score ? candidate : peak;
+  const best = horizontal.reduce(strongest);
+  const upright = vertical.reduce(strongest);
+  if (
+    Math.abs(best.theta) >= 45 - AUTO_STRAIGHTEN_CONSTANTS.AMBIGUOUS_HALF_BAND_DEG
+    || best.score < upright.score * AUTO_STRAIGHTEN_CONSTANTS.HORIZONTAL_TO_VERTICAL_MIN
+  ) {
+    return { status: 'none', reason: 'vertical-structure' };
+  }
+
+  const mean = horizontal.reduce((sum, peak) => sum + peak.score, 0) / horizontal.length;
+  const prominence = mean > 0 ? best.score / mean : 0;
+  if (prominence < AUTO_STRAIGHTEN_CONSTANTS.PEAK_PROMINENCE_MIN) {
+    return { status: 'none', reason: 'no-dominant-line' };
+  }
+  const separation = AUTO_STRAIGHTEN_CONSTANTS.SECOND_PEAK_SEPARATION_BINS * binWidth;
+  const second = horizontal.reduce((score, candidate) =>
+    Math.abs(best.theta - candidate.theta) >= separation ? Math.max(score, candidate.score) : score, 0);
+  if (best.score < second * AUTO_STRAIGHTEN_CONSTANTS.SECOND_PEAK_RATIO_MIN) {
+    return { status: 'none', reason: 'ambiguous' };
+  }
+
+  throwIfAborted(signal);
+  await yieldToEventLoop();
+  throwIfAborted(signal);
+
+  const fineStep = AUTO_STRAIGHTEN_CONSTANTS.REFINE_FINE_STEP_DEG;
+  const fineSteps = Math.round(AUTO_STRAIGHTEN_CONSTANTS.REFINE_WINDOW_DEG / fineStep);
+  let refined = best;
+  for (let step = -fineSteps; step <= fineSteps; step += 1) {
+    const candidate = linePeak(bins, votes, offset, best.theta + step * fineStep);
+    if (candidate.score > refined.score) refined = candidate;
+  }
+  const coverage = lineCoverage(bins, refined.theta, refined.rho, width);
+  if (coverage < AUTO_STRAIGHTEN_CONSTANTS.MIN_LINE_COVERAGE) {
     return { status: 'none', reason: 'no-dominant-line' };
   }
   if (
-    coarse.secondPeakWeight > 0
-    && coarse.peakWeight / coarse.secondPeakWeight < AUTO_STRAIGHTEN_CONSTANTS.SECOND_PEAK_RATIO_MIN
+    hasRepeatedLines(bins, votes, offset, refined.theta)
+    && hasRepeatedLines(bins, votes, offset, upright.theta)
   ) {
     return { status: 'none', reason: 'ambiguous' };
   }
 
-  const foldedAngle = coarse.foldedAngleDeg;
-  if (Math.abs(foldedAngle - 45) <= AUTO_STRAIGHTEN_CONSTANTS.AMBIGUOUS_HALF_BAND_DEG) {
+  const left = linePeak(bins, votes, offset, refined.theta - fineStep).score;
+  const right = linePeak(bins, votes, offset, refined.theta + fineStep).score;
+  const denominator = left - 2 * refined.score + right;
+  const delta = denominator < 0 ? clamp(0.5 * (left - right) / denominator, -0.5, 0.5) : 0;
+  const theta = refined.theta + delta * fineStep;
+  if (Math.abs(theta) >= 45 - AUTO_STRAIGHTEN_CONSTANTS.AMBIGUOUS_HALF_BAND_DEG) {
     return { status: 'none', reason: 'vertical-structure' };
   }
-
-  // 折叠直方图丢失了极性，这里把 [0°, 90°) 归约回 [-45°, 45°]。
-  const theta0Deg = foldedAngle <= 45 ? foldedAngle : foldedAngle - 90;
-
-  throwIfAborted(signal);
-  // 在粗筛与细化之间让出一次事件循环并检查 signal，使取消生效。
-  await yieldToEventLoop();
-  throwIfAborted(signal);
-
-  const refined = refineAngle(gray, width, height, theta0Deg);
-  if (Math.abs(refined.thetaDeg - theta0Deg) > AUTO_STRAIGHTEN_CONSTANTS.COARSE_REFINE_MAX_DIFF_DEG) {
-    return { status: 'none', reason: 'vertical-structure' };
-  }
-  if (refined.horizontalRatio < AUTO_STRAIGHTEN_CONSTANTS.REFINE_HORIZONTAL_RATIO_MIN) {
-    return { status: 'none', reason: 'vertical-structure' };
-  }
-
-  // 检测得到的是“线方向”（顺时针为正）；产品 angleDeg 是校正角，
-  // 取相反数后归约到 ±45°。
-  let suggestedAngle = -refined.thetaDeg;
-  suggestedAngle = clamp(suggestedAngle, -45, 45);
-
-  const confidence = confidenceFrom(coarse.edgeEnergyRatio, coarse.prominence, refined.horizontalRatio);
+  const suggestedAngle = -theta;
+  const prominenceConfidence = clamp(prominence / (2 * AUTO_STRAIGHTEN_CONSTANTS.PEAK_PROMINENCE_MIN), 0, 1);
+  const angularAgreement = 1 - clamp(Math.abs(refined.theta - best.theta) / (2 * binWidth), 0, 1);
+  const confidence = (coverage + prominenceConfidence + angularAgreement) / 3;
   if (Math.abs(suggestedAngle) <= AUTO_STRAIGHTEN_CONSTANTS.LEVEL_BAND_DEG) {
     return { status: 'level', angleDeg: 0, confidence };
   }
@@ -480,27 +435,28 @@ export async function detectHorizon(
   const analysisWidth = Math.max(1, Math.round(displayWidth * scale));
   const analysisHeight = Math.max(1, Math.round(displayHeight * scale));
 
+  if ('data' in source) {
+    const gray = resampleGray(source.data, analysisWidth, analysisHeight, quarterTurns, scale);
+    return analyzeGray(gray, analysisWidth, analysisHeight, signal);
+  }
+
   const canvasFactory = options.canvasFactory ?? createDefaultCanvas;
   const canvas = canvasFactory(analysisWidth, analysisHeight);
   if (!canvas) return { status: 'failed', reason: 'canvas-unavailable' };
   const context = canvas.getContext('2d');
   if (!context) return { status: 'failed', reason: 'canvas-context-unavailable' };
 
-  const drawable = 'bitmap' in source ? source.bitmap : source.data;
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
   context.save();
   context.translate(analysisWidth / 2, analysisHeight / 2);
   context.rotate((quarterTurns * Math.PI) / 2);
   context.scale(scale, scale);
-  context.drawImage(drawable, -sourceWidth / 2, -sourceHeight / 2, sourceWidth, sourceHeight);
+  context.drawImage(source.bitmap, -sourceWidth / 2, -sourceHeight / 2, sourceWidth, sourceHeight);
   context.restore();
 
   const imageData = context.getImageData(0, 0, analysisWidth, analysisHeight);
   throwIfAborted(signal);
 
-  return analyzeImageData(
-    { width: imageData.width, height: imageData.height, data: imageData.data },
-    signal,
-  );
+  return analyzeGray(toGray(imageData), imageData.width, imageData.height, signal);
 }

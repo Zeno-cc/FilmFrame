@@ -141,6 +141,43 @@ describe('physical imprint rasterization', () => {
     expect(context.drawImage).toHaveBeenCalled();
   });
 
+  it('adds the photo angle to physical straightening when both are nonzero', () => {
+    const physicalStraighten = 3;
+    const angleDeg = 12;
+    const physicalPlan = createPhysicalFilmPlan({
+      settings: { ...base, physicalStraighten },
+      orientation: 'landscape',
+      gateWidth: 36,
+      gateHeight: 24,
+      pxPerMm: 4,
+    });
+    const { context } = createPhotoContext(physicalPlan.outputWidth, physicalPlan.outputHeight);
+
+    paintPhysicalFrame(
+      context,
+      { width: 120, height: 80 } as HTMLImageElement,
+      physicalPlan,
+      { brandText: FilmType.KODAK_PORTRA_400, frameNumber: 1 },
+      createPhysicalRaster(physicalPlan),
+      { focusX: 0.5, focusY: 0.5, quarterTurns: 0, angleDeg },
+    );
+
+    const rotation = vi.mocked(context.rotate).mock;
+    const [gateRotationOrder, photoRotationOrder] = rotation.invocationCallOrder;
+    const [gateClipOrder, coverClipOrder] = vi.mocked(context.clip).mock.invocationCallOrder;
+    const [drawOrder] = vi.mocked(context.drawImage).mock.invocationCallOrder;
+    const [restoreOrder] = vi.mocked(context.restore).mock.invocationCallOrder;
+    expect(rotation.calls).toHaveLength(2);
+    expect(gateRotationOrder).toBeLessThan(gateClipOrder);
+    expect(gateClipOrder).toBeLessThan(coverClipOrder);
+    expect(coverClipOrder).toBeLessThan(photoRotationOrder);
+    expect(photoRotationOrder).toBeLessThan(drawOrder);
+    expect(drawOrder).toBeLessThan(restoreOrder);
+    const [[gateRadians], [photoRadians]] = rotation.calls;
+    expect(gateRadians).toBeCloseTo(physicalStraighten * Math.PI / 180, 10);
+    expect(gateRadians + photoRadians).toBeCloseTo((physicalStraighten + angleDeg) * Math.PI / 180, 10);
+  });
+
   it('leaves compatibility imprint coverage to the exposure pass', () => {
     const physicalPlan = {
       ...plan({ imagingMode: 'legacy' }),

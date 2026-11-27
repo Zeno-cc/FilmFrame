@@ -167,6 +167,19 @@ export function createKodakGoldStripLayout(
   };
 }
 
+export function drawKodakGoldStripRowOutline(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  rowWidth: number,
+  rowHeight: number,
+): void {
+  ctx.save();
+  // Midpoint between the former main-thread (8%) and Worker (0%) outlines.
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = Math.max(1, Math.round(rowHeight * 0.002));
+  ctx.strokeRect(2, 2, rowWidth - 4, rowHeight - 4);
+  ctx.restore();
+}
+
 /**
  * Layout for flattened single-frame templates. Each frame keeps its complete
  * rebate and touches the next frame, so the strip reads as one continuous roll.
